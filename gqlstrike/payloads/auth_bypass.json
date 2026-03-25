@@ -1,0 +1,12 @@
+{
+  "description": "Headers and patterns for auth bypass / misconfiguration probes",
+  "headers": [
+    {"name": "Authorization", "value": ""},
+    {"name": "Authorization", "value": "Bearer null"},
+    {"name": "Authorization", "value": "Bearer undefined"},
+    {"name": "X-Forwarded-User", "value": "admin"},
+    {"name": "X-User-Id", "value": "1"},
+    {"name": "X-Api-Key", "value": ""}
+  ],
+  "mutations_keywords": ["delete", "remove", "update", "create", "admin", "grant", "role", "password", "token"]
+}

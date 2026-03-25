@@ -1,0 +1,4 @@
+{
+  "description": "IDOR/BOLA replacement values for ID-like fields",
+  "values": [1, 2, 0, -1, null, "admin", "1", "0", "true", "false", "00000000-0000-0000-0000-000000000001"]
+}

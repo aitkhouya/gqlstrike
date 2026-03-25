@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gqlstrike"
+version = "0.1.0"
+description = "GraphQL security auditing CLI with AI-assisted reporting"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = [
+    "httpx==0.27.2",
+    "click==8.1.7",
+    "rich==13.9.4",
+    "typing_extensions==4.12.2",
+]
+
+[project.scripts]
+gqlstrike = "gqlstrike.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["gqlstrike*"]
+
+[tool.setuptools.package-data]
+gqlstrike = ["payloads/*.json"]

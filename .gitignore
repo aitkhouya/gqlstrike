@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
+.env.*
+report.md
+reports/
+findings.json
+*.db
+scan_*.md
+*.log
+.vscode/
+.idea/
+Thumbs.db
+*.egg-info/
