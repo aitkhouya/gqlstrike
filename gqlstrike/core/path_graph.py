@@ -17,7 +17,7 @@ class PathStep:
     field: str
     type_name: str
     is_list: bool
-    arg_name: str | None = None  # when this hop needs an ID argument
+    arg_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -27,16 +27,11 @@ class AccessPath:
     path_id: str
     kind: PathKind
     target_type: str
-    # For direct/list: root field name
     root_field: str | None = None
-    id_arg: str | None = None  # argument that takes the object id
-    # For nested: steps from Query root down to the target
+    id_arg: str | None = None
     steps: tuple[PathStep, ...] = ()
-    # Concrete type for interface/union selections
     concrete_type: str | None = None
-    # Whether this path expects a Relay global ID
     wants_global_id: bool = False
-    # Extra scalar fields to request on the target (filled later by probe builder)
     selection_hint: tuple[str, ...] = ()
 
 
@@ -93,20 +88,16 @@ def enumerate_paths(
         if p.path_id in seen:
             return
         if target_types and p.target_type not in target_types:
-            # still allow if concrete matches
             if not p.concrete_type or p.concrete_type not in target_types:
                 return
         seen.add(p.path_id)
         paths.append(p)
 
-    # Relay node / nodes
     if model.has_node and "node" in qfields:
         nf = qfields["node"]
-        # node returns Node interface — expand possible types
         concretes = nf.possible_types or [
             n for n, t in model.types.items() if "Node" in t.interfaces or n == "Node"
         ]
-        # Prefer types that implement Node
         node_impls = [
             n for n, t in model.types.items() if "Node" in (t.interfaces or []) and t.kind == "OBJECT"
         ]
@@ -147,7 +138,6 @@ def enumerate_paths(
                 )
             )
 
-    # Direct root fields with ID args
     for fname, f in qfields.items():
         if fname in {"node", "nodes"}:
             continue
@@ -166,7 +156,6 @@ def enumerate_paths(
                     continue
                 sel = tuple(_scalarish_fields(model, use_type))
                 kind: PathKind = "list" if f.is_list else "direct"
-                # Prefer calling ID-arg list roots "direct" when they take an id filter
                 if f.is_list and id_args:
                     kind = "direct"
                 _add(
@@ -196,7 +185,6 @@ def enumerate_paths(
                 )
             )
 
-    # Nested paths: root field (optionally with ID) → object fields → target
     def _walk(
         current_type: str,
         steps: list[PathStep],
@@ -213,7 +201,6 @@ def enumerate_paths(
         for fname, f in t.fields.items():
             if not _is_objectish(f.kind):
                 continue
-            # Skip fields that need non-id required args we cannot fill
             hard_args = [a for a in f.args if a.required and not a.of_id]
             if hard_args:
                 continue
@@ -243,7 +230,6 @@ def enumerate_paths(
                             selection_hint=sel,
                         )
                     )
-            # Continue walking into this type
             if depth < max_depth:
                 _walk(
                     next_type,
@@ -264,7 +250,6 @@ def enumerate_paths(
             continue
         id_args = _id_args(f)
         root_id = id_args[0] if id_args else None
-        # For nested discovery, start from the root field's return type
         start = PathStep(field=fname, type_name=f.type_name, is_list=f.is_list, arg_name=root_id)
         _walk(
             f.type_name,

@@ -17,8 +17,8 @@ class ObjectRef:
 
     type_name: str | None
     raw_id: str
-    global_id: str | None = None  # base64 Type:id when applicable
-    source_path: str = ""  # JSON path where it was found
+    global_id: str | None = None
+    source_path: str = ""
 
 
 def decode_global_id(value: str) -> tuple[str, str] | None:
@@ -29,7 +29,6 @@ def decode_global_id(value: str) -> tuple[str, str] | None:
     """
     if not value or not isinstance(value, str):
         return None
-    # Already Type:id?
     m = _GLOBAL_ID_RE.match(value)
     if m and not _looks_base64(value):
         return m.group(1), m.group(2)
@@ -97,7 +96,6 @@ def harvest_ids(
             type_name = type_name or decoded[0]
             g = raw if _looks_base64(raw) else encode_global_id(decoded[0], decoded[1])
             raw_out = decoded[1]
-            # Prefer storing both: raw_id = original if already global else decoded
             if _looks_base64(raw):
                 found.append(
                     ObjectRef(type_name=decoded[0], raw_id=decoded[1], global_id=raw, source_path=src)
@@ -121,7 +119,6 @@ def harvest_ids(
                 if k == "id" and isinstance(v, (str, int)):
                     _add(type_hint or preferred_type, str(v), child)
                 elif isinstance(k, str) and k.lower().endswith("id") and k.lower() != "id" and isinstance(v, (str, int)):
-                    # e.g. userId, organizationId — keep as untyped or stripped hint
                     hint = k[:-2]
                     hint = hint[0].upper() + hint[1:] if hint else type_hint
                     _add(hint if hint else type_hint, str(v), child)

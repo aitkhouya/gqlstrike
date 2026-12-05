@@ -66,13 +66,13 @@ class Identity(TypedDict, total=False):
 class AuthzPhaseEvidence(TypedDict, total=False):
     """One request/response phase kept as replayable proof."""
 
-    phase: str  # e.g. "victim-baseline", "attacker-cross", "anonymous", "control"
+    phase: str
     identity: str
     query: str
     variables: dict[str, Any]
     status: int
-    request_headers: dict[str, str]  # secrets already masked
-    response_body: str  # truncated if needed
+    request_headers: dict[str, str]
+    response_body: str
     curl: str
     raw_http: str
 
@@ -85,15 +85,15 @@ class AuthzFinding(TypedDict, total=False):
     severity: Severity
     confidence: Confidence
     cvss_score: float
-    category: str  # "bola" | "bopla"
+    category: str
     owasp: str
-    outcome: str  # see gqlstrike.core.authz_classify.Outcome
+    outcome: str
     attacker: str
     victim: str
     id_type: str
     object_id: str
     path_id: str
-    path_kind: str  # direct | node | nodes | nested
+    path_kind: str
     leaked_fields: list[str]
     leaked_sensitive_fields: list[str]
     description: str

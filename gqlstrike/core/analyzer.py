@@ -19,7 +19,6 @@ _VERBOSE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 _CATEGORY_CVSS: dict[str, tuple[float, float]] = {
-    # (base_cvss, variance) — heuristic mapping
     "introspection": (5.3, 0.5),
     "idor": (7.5, 0.7),
     "bola": (7.5, 0.7),
@@ -71,7 +70,6 @@ def heuristic_cvss(category: str, modifiers: dict[str, Any] | None = None) -> fl
         score += 0.5
     if m.get("verbose_error"):
         score += 0.4
-    # Slight randomization within variance for differentiation (deterministic per inputs)
     key = json.dumps([category, sorted(m.items())], sort_keys=True)
     h = int(hashlib.sha256(key.encode()).hexdigest()[:8], 16)
     jitter = (h % 1000) / 1000.0 * var - var / 2

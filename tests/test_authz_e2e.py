@@ -52,7 +52,6 @@ async def test_open_node_reports_bola_via_node():
     leaks = [f for f in report.findings if f["outcome"] in {"LEAK_OBJECT", "LEAK_FIELD"}]
     assert leaks, f"expected leaks, got findings={report.findings} coverage={report.coverage}"
     assert any(f["path_kind"] == "node" for f in leaks)
-    # evidence must include masked curl
     ev = leaks[0]["evidence"][0]
     assert "curl" in ev and "127.0.0.1" in ev["curl"]
     assert "REDACTED" in ev["request_headers"].get("Authorization", "REDACTED")
@@ -94,7 +93,6 @@ async def test_open_nested_bopla_or_leak():
         introspection_schema=lab_introspection(state),
         transport=_transport(state),
     )
-    # open_nested: foreign user(id) denied, but org.members emails leak
     leaks = [f for f in report.findings if f["outcome"] in {"LEAK_OBJECT", "LEAK_FIELD"}]
     assert any(p.kind == "nested" and p.target_type == "User" for p in report.paths)
     assert leaks, f"expected nested BOPLA leaks, coverage={report.coverage}"

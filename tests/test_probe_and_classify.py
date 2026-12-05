@@ -30,7 +30,6 @@ def test_classify_denied_and_leak():
     control = ObjectRef(type_name="User", raw_id="2", global_id=encode_global_id("User", "2"))
     probe = build_multi_path_probe(paths=user_paths, victim_ref=victim, control_ref=control)
 
-    # Simulate: control ok, direct denied, node leaks
     data = {"control": {"id": "2", "email": "bob@example.com", "__typename": "User"}}
     errors = []
     for a in probe.aliases:

@@ -217,7 +217,6 @@ async def run_introspection(
                 "errors": [],
             }
 
-        # HTTP 200 but GraphQL errors (introspection disabled or partial)
         err_msgs = [str(e.get("message", "")) for e in errors]
         logger.info(
             "Introspection did not return full schema (status=%s, graphql_errors=%s)",
@@ -236,7 +235,6 @@ async def run_introspection(
                 "errors": err_msgs,
             }
 
-        # Bypass: invalid fields on Query/Mutation to enumerate suggestions
         discovered_types: set[str] = set()
         discovered_fields: set[str] = set()
         for root in ("Query", "Mutation", "Subscription"):
@@ -244,7 +242,6 @@ async def run_introspection(
             sug = await _harvest_suggestions(client, url, headers, root)
             discovered_fields.update(sug)
 
-        # Generic invalid root query
         _, probe_data, _ = await _post_graphql(
             client,
             url,
@@ -256,7 +253,6 @@ async def run_introspection(
                 msg = str(e.get("message", ""))
                 discovered_fields.update(_parse_suggestions_from_message(msg))
 
-        # __typename probe (often allowed)
         _, tn_data, _ = await _post_graphql(
             client,
             url,

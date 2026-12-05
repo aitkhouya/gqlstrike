@@ -1,6 +1,6 @@
 """In-process GraphQL lab schema with configurable authorization policies.
 
-Used only by pytest. Policies:
+Used by the test suite and examples/lab_server.py. Policies:
 - protected: every path checks ownership
 - open_node: named queries check ownership, node(id:) does not
 - open_nested: direct user(id) denied for foreign ids, but organization.members leaks
@@ -28,7 +28,7 @@ from graphql import (
 from gqlstrike.core.id_harvest import encode_global_id
 
 
-Policy = str  # protected | open_node | open_nested | public
+Policy = str
 
 
 @dataclass
@@ -50,7 +50,6 @@ class LabOrg:
 class LabState:
     users: dict[str, LabUser]
     orgs: dict[str, LabOrg]
-    # token -> user id
     tokens: dict[str, str]
     policy: Policy = "protected"
 
@@ -84,7 +83,7 @@ def _viewer(state: LabState, info: Any) -> LabUser | None:
 
 
 def _forbid(msg: str = "Forbidden") -> None:
-    raise Exception(msg)  # GraphQL will put this in errors
+    raise Exception(msg)
 
 
 def build_lab_schema(state: LabState) -> GraphQLSchema:
@@ -99,7 +98,6 @@ def build_lab_schema(state: LabState) -> GraphQLSchema:
             "__typename": "User",
         }
 
-    # Forward declare
     node_interface = GraphQLInterfaceType(
         "Node",
         fields=lambda: {
@@ -140,7 +138,6 @@ def build_lab_schema(state: LabState) -> GraphQLSchema:
         out: list[dict[str, Any]] = []
         for mid in o.member_ids:
             u = state.users[mid]
-            # open_nested: leak emails of all members even if viewer is not owner of those users
             if state.policy == "public" or state.policy == "open_nested":
                 out.append(resolve_user_fields(u))
                 continue
@@ -148,7 +145,6 @@ def build_lab_schema(state: LabState) -> GraphQLSchema:
                 if viewer and (viewer.id == u.id or viewer.role == "admin"):
                     out.append(resolve_user_fields(u))
                 else:
-                    # return id only (no email) — or skip
                     out.append({"id": u.id, "email": None, "role": None, "orgId": u.org_id, "__typename": "User"})
         return out
 
@@ -174,7 +170,6 @@ def build_lab_schema(state: LabState) -> GraphQLSchema:
         return False
 
     def resolve_user_by_id(id_val: str, info: Any, via: str) -> dict[str, Any] | None:
-        # Accept raw or global
         raw = id_val
         from gqlstrike.core.id_harvest import decode_global_id
 
@@ -202,7 +197,6 @@ def build_lab_schema(state: LabState) -> GraphQLSchema:
         viewer = _viewer(state, info)
         if state.policy != "public" and viewer is None:
             _forbid("Forbidden")
-        # orgs are readable to any authenticated member in all non-public policies
         if state.policy != "public" and viewer and viewer.org_id != o.id and viewer.role != "admin":
             _forbid("Forbidden")
         return {"id": o.id, "name": o.name, "__typename": "Organization"}
@@ -224,7 +218,6 @@ def build_lab_schema(state: LabState) -> GraphQLSchema:
 
         decoded = decode_global_id(id)
         if not decoded:
-            # try raw as user
             return resolve_user_by_id(id, info, via="node")
         type_name, raw = decoded
         if type_name == "User":

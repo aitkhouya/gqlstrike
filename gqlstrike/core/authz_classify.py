@@ -54,7 +54,6 @@ def _errors_by_alias(body: dict[str, Any] | None) -> dict[str, str]:
             alias = str(path[0])
             out.setdefault(alias, msg)
         else:
-            # unscoped error — attach to "*"
             out.setdefault("*", msg)
     return out
 
@@ -75,7 +74,6 @@ def _nonempty_object(value: Any) -> bool:
     if isinstance(value, list):
         return any(_nonempty_object(x) for x in value)
     if isinstance(value, dict):
-        # ignore typename-only
         keys = [k for k in value.keys() if k != "__typename"]
         return len(keys) > 0
     return True
@@ -83,7 +81,6 @@ def _nonempty_object(value: Any) -> bool:
 
 def _field_map(value: Any) -> dict[str, Any]:
     if isinstance(value, list):
-        # merge list items
         merged: dict[str, Any] = {}
         for i, item in enumerate(value):
             flat = flatten_fields(item)
@@ -104,7 +101,7 @@ def classify_probe_response(
     """
     Classify each alias in a probe response.
 
-    Rules (Must):
+    Rules:
     - control alias missing/denied → INCONCLUSIVE for the whole cross-test
       (individual path aliases still get a verdict, but findings should be
       marked inconclusive).
@@ -126,7 +123,6 @@ def classify_probe_response(
         if isinstance(ad, dict):
             anon_data = ad
 
-    # Control
     control_ok = True
     control_outcome: Outcome | None = None
     control_spec = next((a for a in probe.aliases if a.role == "control"), None)
@@ -142,10 +138,8 @@ def classify_probe_response(
     alias_verdicts: list[AliasVerdict] = []
     public_aliases: set[str] = set()
 
-    # Index path aliases
     path_aliases = [a for a in probe.aliases if a.role == "path"]
 
-    # Prefer a direct-path denial as BOPLA signal when nested returns sensitive fields
     denied_direct = False
     for a in path_aliases:
         val = data.get(a.alias)
@@ -156,7 +150,6 @@ def classify_probe_response(
     for a in path_aliases:
         val = data.get(a.alias)
         err = err_map.get(a.alias)
-        # nodes() returns a list — unwrap first element when present
         view = val
         if isinstance(val, list):
             view = val[0] if val else None
@@ -175,7 +168,6 @@ def classify_probe_response(
             )
             continue
 
-        # Public control (unwrap list responses the same way as view)
         aval = anon_data.get(a.alias)
         aval_view = aval[0] if isinstance(aval, list) and aval else aval
         if _nonempty_object(aval_view) and _roughly_same(view, aval_view):
@@ -217,7 +209,6 @@ def classify_probe_response(
             )
             continue
 
-        # BOPLA: nested/node returns sensitive fields while direct was denied
         if sens_hits and denied_direct and a.path.kind in {"nested", "node", "nodes"}:
             alias_verdicts.append(
                 AliasVerdict(
@@ -233,9 +224,7 @@ def classify_probe_response(
             )
             continue
 
-        # Compare to victim baseline if provided
         if victim_baseline_fields:
-            # if any overlapping field matches baseline → object leak
             overlap = {
                 k: flat[k]
                 for k in flat
@@ -271,7 +260,6 @@ def classify_probe_response(
             )
         )
 
-    # Also record control as an AliasVerdict for evidence completeness
     if control_spec is not None:
         cval = data.get(control_spec.alias)
         cerr = err_map.get(control_spec.alias)

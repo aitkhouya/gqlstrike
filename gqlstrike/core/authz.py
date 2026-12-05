@@ -43,13 +43,11 @@ def _guess_type_for_id_field(field_name: str, model: SchemaModel) -> str | None:
         base[0].upper() + base[1:] if base else "",
         base.upper(),
     ]
-    # org → Organization common case
     if base.lower() == "org":
         candidates.extend(["Organization", "Organisation"])
     for c in candidates:
         if c and c in model.types:
             return c
-    # fuzzy: type name lower-starts with base
     bl = base.lower()
     for tname in model.types:
         if tname.lower().startswith(bl) and model.types[tname].kind == "OBJECT":
@@ -62,7 +60,6 @@ def _enrich_refs_with_schema(refs: list[ObjectRef], model: SchemaModel) -> list[
     for r in refs:
         t = r.type_name
         if t and t not in model.types:
-            # try capitalize / fuzzy
             guess = None
             for tname in model.types:
                 if tname.lower() == t.lower():
@@ -177,10 +174,8 @@ async def harvest_identity_objects(
 ) -> list[ObjectRef]:
     """Run me + list/direct harvest queries under one identity."""
     refs: list[ObjectRef] = []
-    # me { … }
     if "me" in model.query_fields():
         q = "query { me { __typename id } }"
-        # expand a few scalar fields if present
         me_fields = model.type_fields(model.query_fields()["me"].type_name)
         extras = [n for n, f in me_fields.items() if f.kind in {"SCALAR", "ENUM"} and n != "id"][:6]
         sel = " ".join(["__typename", "id"] + extras)
@@ -191,7 +186,6 @@ async def harvest_identity_objects(
         if isinstance(data, dict) and isinstance(data.get("data"), dict):
             refs.extend(harvest_ids(data["data"]))
 
-    # list paths
     for p in paths:
         if p.kind != "list" or not p.root_field:
             continue
@@ -203,7 +197,6 @@ async def harvest_identity_objects(
         if isinstance(data, dict) and isinstance(data.get("data"), dict):
             refs.extend(harvest_ids(data["data"], preferred_type=p.target_type))
 
-    # dedupe
     seen: set[tuple[str | None, str]] = set()
     out: list[ObjectRef] = []
     for r in refs:
@@ -230,11 +223,10 @@ async def run_authz(
     delay_s: float = 0.0,
     timeout: float = 60.0,
     progress_cb: ProgressCb = None,
-    # For tests: inject a transport that returns (status, body_dict, raw)
     transport: Callable[..., Awaitable[tuple[int, dict[str, Any] | None, str, dict[str, str]]]] | None = None,
 ) -> AuthzReport:
     """
-    Run the Must-level authz campaign.
+    Run the authz campaign.
 
     Phases per victim object type:
     1. Harvest objects per identity
@@ -279,7 +271,6 @@ async def run_authz(
         )
 
     async with httpx.AsyncClient(timeout=timeout, proxy=proxy, limits=limits) as client:
-        # Harvest
         owned: dict[str, list[ObjectRef]] = {}
         await _maybe_progress(progress_cb, "Harvesting object IDs…")
         for ident in identities:
@@ -290,7 +281,6 @@ async def run_authz(
                     client, url, ident, model, all_paths, common_headers=common_headers
                 )
             refs = _enrich_refs_with_schema(refs, model)
-            # Promote *Id harvest paths: e.g. me.orgId → Organization:10
             promoted: list[ObjectRef] = []
             for r in refs:
                 if r.source_path.endswith(".orgId") or r.source_path.endswith(".organizationId"):
@@ -306,7 +296,6 @@ async def run_authz(
             owned[ident["name"]] = refs
             await _maybe_progress(progress_cb, f"  {ident['name']}: {len(refs)} object refs")
 
-        # Types we can cross-test
         type_names = sorted(
             {
                 r.type_name
@@ -342,10 +331,7 @@ async def run_authz(
                             )
                         )
                         continue
-                    # Use first object of this type for victim / attacker
                     victim_ref = vlist[0]
-                    # Skip only if attacker already has this id from *their* `me` tree
-                    # (shared self/org). IDs merely seen in a global list are not "owned".
                     def _is_self_owned(r: ObjectRef) -> bool:
                         return ".me." in (r.source_path or "") or (r.source_path or "").endswith(".me.id")
 
@@ -366,7 +352,6 @@ async def run_authz(
                             )
                         )
 
-                    # Split paths that take the target id vs a parent id
                     same_id_paths = []
                     for p in type_paths:
                         root_t = _root_id_type(p)
@@ -387,7 +372,6 @@ async def run_authz(
                         f"Probe {aname}→{vname} type={tname} paths={len(probe.aliases)}",
                     )
 
-                    # Attacker cross
                     st, body, raw, hdrs = await _send(client, attacker, probe.query, probe.variables)
                     evidence = [
                         _phase(
@@ -402,8 +386,6 @@ async def run_authz(
                         )
                     ]
 
-                    # Victim baseline (own object via same probe shape but control id)
-                    # Simpler: ask victim to read their object via first direct/node path
                     baseline_fields: dict[str, Any] | None = None
                     baseline_path = next(
                         (p for p in type_paths if p.kind in {"direct", "node"}),
@@ -431,7 +413,6 @@ async def run_authz(
                             )
                         )
                         if isinstance(vbody, dict) and isinstance(vbody.get("data"), dict):
-                            # take first alias value
                             for _k, _v in vbody["data"].items():
                                 if _v is not None:
                                     baseline_fields = flatten_fields(_v)
@@ -439,7 +420,6 @@ async def run_authz(
                     except ValueError:
                         pass
 
-                    # Anonymous replay of the same attacker probe
                     anon_body = None
                     if anon is not None:
                         ast_, abody, araw, ahdrs = await _send(
@@ -478,8 +458,6 @@ async def run_authz(
                     )
 
 
-        # Parent-id nested probes (e.g. organization(id){ members { email } })
-        # when root type differs from leaf target type.
         await _maybe_progress(progress_cb, "Parent-nested field probes…")
         nested_parent_paths = [
             p for p in testable
@@ -494,7 +472,6 @@ async def run_authz(
                 for p in nested_parent_paths:
                     root_t = _root_id_type(p)
                     assert root_t
-                    # Prefer an ID the victim has of the parent type; fall back to attacker (shared)
                     v_parent = next((r for r in owned.get(vname, []) if r.type_name == root_t), None)
                     a_parent = next((r for r in owned.get(aname, []) if r.type_name == root_t), None)
                     parent_ref = v_parent or a_parent
@@ -506,7 +483,6 @@ async def run_authz(
                             )
                         )
                         continue
-                    # Control: attacker should read parent with their own session
                     try:
                         probe = build_multi_path_probe(
                             paths=[p],
@@ -547,7 +523,6 @@ async def run_authz(
                                 url=url,
                             )
                         )
-                    # Custom: sensitive fields on a nested object owned by the victim
                     data = (body or {}).get("data") if isinstance(body, dict) else None
                     if not isinstance(data, dict):
                         continue
@@ -573,7 +548,6 @@ async def run_authz(
                         for r in owned.get(vname, [])
                         if r.type_name == p.target_type and _from_me(r)
                     ]
-                    # Fall back to any victim refs if me harvest missed (still prefer me)
                     if not victim_objs:
                         victim_objs = [r for r in owned.get(vname, []) if r.type_name == p.target_type]
                     victim_ids = {r.raw_id for r in victim_objs}
@@ -715,8 +689,6 @@ def _verdicts_to_findings(
         if av.alias == "control":
             continue
         if av.outcome in {"DENIED", "PUBLIC", "ALLOWED_OWN"}:
-            # PUBLIC is informational only if we want — skip as finding for Must
-            # (coverage / report can still mention it)
             continue
         if av.outcome == "INCONCLUSIVE":
             continue

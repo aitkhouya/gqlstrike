@@ -179,14 +179,12 @@ def scan(
 
             findings: list[Finding] = []
 
-            # Introspection exposed
             intro_enabled = bool(intro.get("success")) and intro.get("method") in (
                 "introspection",
                 "partial",
             )
             findings.extend(analyze_introspection_exposed(intro_enabled))
 
-            # GraphQL errors from introspection response
             raw = intro.get("raw_response")
             if isinstance(raw, dict) and isinstance(raw.get("errors"), list):
                 errs = [e for e in raw["errors"] if isinstance(e, dict)]
@@ -398,7 +396,6 @@ def authz(
         except ValueError as e:
             console.print(f"[red]Invalid --auth-b:[/red] {e}")
             raise SystemExit(2)
-    # de-dupe by name (last wins)
     by_name = {i["name"]: i for i in idents}
     idents = list(by_name.values())
     if len(idents) < 2:

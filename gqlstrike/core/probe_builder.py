@@ -46,7 +46,7 @@ class AliasSpec:
     alias: str
     path: AccessPath
     object_ref: ObjectRef
-    role: str  # "control" | "path"
+    role: str
 
 
 @dataclass
@@ -87,9 +87,7 @@ def resolve_id_for_path(path: AccessPath, ref: ObjectRef) -> str:
             return ref.global_id
         if ref.type_name:
             return encode_global_id(ref.type_name, ref.raw_id)
-        # last resort: encode with target type
         return encode_global_id(path.target_type, ref.raw_id)
-    # Prefer raw id; if we only have a global, decode already stored raw_id
     return ref.raw_id
 
 
@@ -109,19 +107,14 @@ def build_field_call(
     if path.kind == "direct":
         assert path.root_field and path.id_arg
         sel = _selection(path.selection_hint, path.concrete_type)
-        # If return is a list, still select fields on items
         return f"{alias}: {path.root_field}({path.id_arg}: ${var_name}) {{ {sel} }}"
     if path.kind == "nested":
-        # steps[0] is the root hop
         if not path.steps:
             raise ValueError(f"nested path without steps: {path.path_id}")
         root = path.steps[0]
         rest = path.steps[1:]
-        # Build innermost selection first
         inner = _selection(path.selection_hint, path.concrete_type or path.target_type)
         for step in reversed(rest):
-            # Nested hops: we do not pass IDs on intermediate hops in Must
-            # (only root id_arg). Intermediate id args would need extra vars.
             if step.is_list:
                 inner = f"{step.field} {{ {inner} }}"
             else:
@@ -131,7 +124,6 @@ def build_field_call(
             return f"{alias}: {root.field}({arg}: ${var_name}) {{ {inner} }}"
         return f"{alias}: {root.field} {{ {inner} }}"
     if path.kind == "list":
-        # List paths are for harvesting, not cross-ID probes
         sel = _selection(path.selection_hint, path.concrete_type)
         assert path.root_field
         return f"{alias}: {path.root_field} {{ {sel} }}"
@@ -155,11 +147,9 @@ def build_multi_path_probe(
     variables: dict[str, Any] = {}
     selections: list[str] = []
 
-    # Control alias — prefer a direct or node path matching control type
     if control_ref is not None:
         cpath = control_path
         if cpath is None:
-            # Prefer direct path for same type, else node, else first path of same type
             same = [p for p in paths if p.target_type == (control_ref.type_name or p.target_type)]
             cpath = next((p for p in same if p.kind == "direct"), None)
             if cpath is None:
@@ -178,7 +168,6 @@ def build_multi_path_probe(
     for i, path in enumerate(paths):
         if path.kind == "list":
             continue
-        # Nested without any id arg cannot target a specific foreign object
         if path.kind == "nested" and not (path.id_arg or (path.steps and path.steps[0].arg_name)):
             continue
         alias = _sanitize_alias(f"p{i}_{path.kind}_{path.target_type}")

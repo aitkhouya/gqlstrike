@@ -102,7 +102,6 @@ def build_mass_assignment_probes(
         args = field.get("args")
         if not isinstance(args, list) or not args:
             continue
-        # Pick first input object type if any
         first = args[0]
         if not isinstance(first, dict):
             continue
@@ -238,7 +237,6 @@ async def run_fuzz_campaign(
                     errs = []
                     if isinstance(data, dict) and isinstance(data.get("errors"), list):
                         errs = data["errors"]
-                    # Unexpected success or suspicious error (field accepted)
                     suspicious = False
                     if isinstance(data, dict) and data.get("data"):
                         suspicious = True

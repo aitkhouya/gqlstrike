@@ -51,7 +51,6 @@ async def generate_ai_markdown(
         return template_markdown_report(findings, target_url)
 
     if "## Executive Summary" not in text and "# " not in text[:80]:
-        # Model returned prose without headings — wrap lightly
         return _wrap_ollama_output(text, findings, target_url)
 
     return text

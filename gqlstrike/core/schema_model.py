@@ -26,17 +26,16 @@ class ArgInfo:
     type_name: str
     required: bool
     is_list: bool
-    of_id: bool  # True when the leaf type is ID (or named id-ish)
+    of_id: bool
 
 
 @dataclass
 class FieldInfo:
     name: str
     type_name: str
-    kind: str  # OBJECT, SCALAR, INTERFACE, UNION, ENUM, LIST, NON_NULL → resolved leaf
+    kind: str
     is_list: bool
     args: list[ArgInfo] = field(default_factory=list)
-    # For INTERFACE / UNION: possible concrete type names
     possible_types: list[str] = field(default_factory=list)
 
 
@@ -58,7 +57,7 @@ class SchemaModel:
     types: dict[str, TypeInfo]
     has_node: bool = False
     has_nodes: bool = False
-    source: str = "introspection"  # introspection | sdl | suggestions
+    source: str = "introspection"
 
     def query_fields(self) -> dict[str, FieldInfo]:
         if not self.query_type or self.query_type not in self.types:
@@ -212,7 +211,6 @@ def model_from_introspection_schema(schema: dict[str, Any], *, source: str = "in
 def load_schema_file(path: Path) -> SchemaModel:
     """Load a schema from an SDL (``.graphql``/``.gql``) or introspection JSON file."""
     text = path.read_text(encoding="utf-8")
-    # JSON introspection?
     stripped = text.lstrip()
     if stripped.startswith("{") or stripped.startswith("["):
         data = json.loads(text)
@@ -224,13 +222,11 @@ def load_schema_file(path: Path) -> SchemaModel:
             if "queryType" in data or "types" in data:
                 return model_from_introspection_schema(data, source="json")
         raise ValueError(f"Unrecognized introspection JSON shape in {path}")
-    # SDL
     gql_schema = build_schema(text)
     intro = graphql_sync(gql_schema, get_introspection_query(descriptions=False))
     if intro.errors or not intro.data:
         raise ValueError(f"Failed to introspect SDL from {path}: {intro.errors}")
     schema_obj = intro.data["__schema"]
-    # graphql-core returns typed dicts already JSON-serializable
     return model_from_introspection_schema(schema_obj, source="sdl")
 
 
@@ -239,7 +235,7 @@ def schema_to_sdl(schema: dict[str, Any]) -> str:
     try:
         client = build_client_schema({"__schema": schema})
         return print_schema(client)
-    except Exception as e:  # noqa: BLE001 — best-effort helper
+    except Exception as e:  # noqa: BLE001
         logger.debug("schema_to_sdl failed: %s", e)
         return ""
 

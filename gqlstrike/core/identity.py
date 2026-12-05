@@ -76,14 +76,13 @@ def mask_secret(value: str) -> str:
     """Mask Bearer tokens, JWTs, and session cookies while keeping a short prefix."""
 
     def _repl(m: re.Match[str]) -> str:
-        if m.group(1):  # Bearer …
+        if m.group(1):
             token = m.group(2)
             keep = min(4, len(token))
             return f"{m.group(1)}{token[:keep]}…[REDACTED]"
-        if m.group(3):  # JWT
+        if m.group(3):
             jwt = m.group(3)
             return f"{jwt[:12]}…[REDACTED]"
-        # session cookie
         return f"{m.group(4)}…[REDACTED]"
 
     return _TOKENISH.sub(_repl, value)
