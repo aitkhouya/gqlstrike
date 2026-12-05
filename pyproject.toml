@@ -8,7 +8,6 @@ version = "0.2.0"
 description = "GraphQL security auditing CLI with multi-path authorization testing"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
 dependencies = [
     "httpx==0.27.2",
     "click==8.1.7",
