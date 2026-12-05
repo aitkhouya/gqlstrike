@@ -1,137 +1,220 @@
 # GQLStrike
 
-GraphQL security auditing tool with heuristic analysis, optional **Ollama**-powered reporting, and **multi-path authorization testing** (`gqlstrike authz`).
+**GQLStrike is a command-line tool for testing the security of GraphQL APIs.**
+Its main feature, `gqlstrike authz`, checks **authorization**: can one user read another user's objects or sensitive fields, through *any* path of the GraphQL graph?
 
-![Demo](docs/demo.gif)
+> **Authorized testing only.** Use GQLStrike only on systems you own or have **explicit written permission** to assess. Unauthorized scanning may violate law and policy. Prefer isolated or staging environments with test accounts. The examples below target a local lab on `127.0.0.1`.
 
-> **Placeholder:** add a screen recording to `docs/demo.gif` (e.g. `gqlstrike scan --url … --no-ai`).
+---
 
-## Disclaimer
+## Why `authz`?
 
-**Authorized testing only.** Use GQLStrike only on systems you own or have **explicit written permission** to assess. Unauthorized scanning may violate law and policy. Prefer isolated or staging environments with test accounts.
+In REST, one object usually has one URL. In GraphQL, the same object can often be reached in several ways:
 
-## Features
+- a named query: `user(id: "1")`
+- the Relay global resolver: `node(id: "VXNlcjox")` / `nodes(ids: [...])`
+- a list: `users { ... }`
+- a nested field: `organization { members { email } }`
 
-- **Introspection** with full schema dump; **suggestion-based enumeration** when introspection is disabled (`Did you mean …` errors).
-- **Fuzzing (`scan`):** IDOR/BOLA-style ID substitution, mass-assignment probes, auth-header bypass attempts, JSON **batching** detection, variable injection probes.
-- **Authorization (`authz`):** multi-identity testing across **every GraphQL path** to an object (named query, Relay `node`/`nodes`, nested fields), aliased probes with a **control** alias, field-level classification (self / denied / BOLA / BOPLA / public / inconclusive), anonymous replay to drop public objects, and a **mission evidence pack** (masked headers, curl, raw HTTP, Markdown / JSON / SARIF, coverage gaps).
-- **Analysis:** response size/structure comparison, verbose GraphQL error detection, heuristic **CVSS-like** scores and **confidence** levels.
-- **AI reports (scan):** `qwen2.5-coder:7b` via local [Ollama](https://ollama.com/) with **template fallback** if the API is down.
-- **CLI:** [Click](https://click.palletsprojects.com/) + [Rich](https://rich.readthedocs.io/), `--proxy` for Burp, `--delay` for rate limiting, optional **robots.txt** respect on `scan`.
+If the access check is written in one resolver but not in another, data leaks through the "other door".
+This is the class of bugs called **BOLA** (OWASP API1:2023) and **BOPLA** (OWASP API3:2023).
 
-### Differentiating `authz` ideas
+`gqlstrike authz` tests **every path it finds to the same object**, for **every pair of test identities**, and gives a verdict **per path and per field**.
 
-1. **One object, every path** — named queries, Relay `node(id:)`, lists, and nested selections in one aliased probe.
-2. **Field-level verdicts** — reads GraphQL `data` / `errors` (HTTP 200 is not enough); anonymous + control aliases cut false positives.
-3. **Replayable proof** — each finding ships with query, variables, masked headers, curl and raw HTTP for Burp.
+## Quick start on the local lab
 
-## Requirements
+The repository contains an **intentionally vulnerable GraphQL lab** (`gqlstrike/core/lab_schema.py`). It runs in memory and is used by the tests.
+`examples/lab_server.py` serves it over HTTP on loopback only.
+
+```bash
+# 1. Install
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+
+# 2. Start the lab (policy "open_node": user(id:) is protected, node(id:) is not)
+python examples/lab_server.py --policy open_node --port 4000
+
+# 3. In another terminal, test with two lab accounts
+gqlstrike authz --url http://127.0.0.1:4000/graphql \
+  --identity alice="Authorization: Bearer token-alice" \
+  --identity bob="Authorization: Bearer token-bob" \
+  --output authz-report.md --json-out authz-findings.json --sarif-out authz.sarif
+```
+
+### Example output (local lab, `open_node` policy)
+
+Captured from a real run of the command above on 5 December 2026.
+
+Terminal summary:
+
+```text
+                            GQLStrike authz findings
+┏━━━━━━┳━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Sev  ┃ Cat   ┃ Path  ┃ Title                                                 ┃
+┡━━━━━━╇━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ HIGH │ bopla │ node  │ BOPLA: bob reads alice's User via node path           │
+│      │       │       │ `node:User`                                           │
+├──────┼───────┼───────┼───────────────────────────────────────────────────────┤
+│ HIGH │ bopla │ nodes │ BOPLA: bob reads alice's User via nodes path          │
+│      │       │       │ `nodes:User`                                          │
+├──────┼───────┼───────┼───────────────────────────────────────────────────────┤
+│ HIGH │ bopla │ node  │ BOPLA: alice reads bob's User via node path           │
+│      │       │       │ `node:User`                                           │
+├──────┼───────┼───────┼───────────────────────────────────────────────────────┤
+│ HIGH │ bopla │ nodes │ BOPLA: alice reads bob's User via nodes path          │
+│      │       │       │ `nodes:User`                                          │
+└──────┴───────┴───────┴───────────────────────────────────────────────────────┘
+Coverage gaps: 2 (see report)
+Wrote authz-report.md
+Wrote authz-findings.json
+Wrote authz.sarif
+```
+
+The probe that `bob` sent (one HTTP request, one alias per path, plus a `control` alias on bob's own object):
+
+```graphql
+query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {
+  control: user(id: $id_control) { id __typename email role orgId }
+  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }
+  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }
+  p2_direct_User: user(id: $id_2) { id __typename email role orgId }
+}
+```
+
+The lab's answer: the direct path is denied, but `node` and `nodes` return alice's data.
+
+```json
+{"data": {"control": {"id": "2", "email": "bob@example.com", ...},
+          "p0_node_User": {"id": "1", "email": "alice@example.com", ...},
+          "p1_nodes_User": [{"id": "1", "email": "alice@example.com", ...}],
+          "p2_direct_User": null},
+ "errors": [{"message": "Forbidden", "path": ["p2_direct_User"]}]}
+```
+
+With `--policy protected`, the same command prints `No confirmed BOLA/BOPLA leaks in this run.`
+
+## How `authz` works
+
+1. **Schema** — introspection, or a schema file (`--schema`, SDL or introspection JSON). If introspection is disabled, field suggestions (`Did you mean …`) give a partial schema.
+2. **Path graph** — for each object type: direct queries with an ID argument, `node` / `nodes`, lists, nested fields (depth `--max-depth`, default 3, cycles avoided).
+3. **ID harvesting** — each identity collects its own object IDs (including Relay global IDs, base64 `Type:id`).
+4. **Aliased probe** — for each pair (victim, attacker): one GraphQL request with one alias per path to the victim's object, and a `control` alias on the attacker's own object.
+5. **Anonymous replay** (`--anon`, on by default) — if an unauthenticated request gets the same object, it is **public**, not a leak.
+6. **Classification** — each alias is read from GraphQL `data` and `errors[].path` (HTTP 200 alone proves nothing).
+7. **Evidence pack** — Markdown, JSON, optional SARIF 2.1.0, with masked headers, query, variables, response, curl and raw HTTP.
+
+### Verdicts
+
+| Outcome | Meaning |
+| --- | --- |
+| `ALLOWED_OWN` | The identity reads its own object (expected). |
+| `DENIED` | Access refused (expected for someone else's object). |
+| `LEAK_OBJECT` | Another identity's object is returned → **BOLA** (API1:2023). |
+| `LEAK_FIELD` | Sensitive fields of another identity leak, e.g. via an alternate or nested path → **BOPLA** (API3:2023). |
+| `PUBLIC` | The anonymous replay returns the same data → not reported as a leak. |
+| `INCONCLUSIVE` | The `control` alias failed (bad token or ID) → no conclusion. |
+
+Default sensitive field names include `email`, `phone`, `password`, `token`, `secret`, `iban`. Add more with `--sensitive-fields`.
+
+Every report ends with **coverage gaps**: what could not be tested. An empty findings list does not mean the API is free of authorization bugs.
+
+## Other command: `scan`
+
+`gqlstrike scan` looks for common GraphQL misconfigurations:
+
+- introspection dump, or suggestion-based enumeration when introspection is disabled;
+- fuzzing: ID substitution (IDOR/BOLA-style), mass-assignment probes, auth-header bypass attempts, JSON batching detection, variable injection probes;
+- heuristic analysis (response size and structure, verbose errors) with CVSS-like scores;
+- optional report written by a local [Ollama](https://ollama.com/) model (`qwen2.5-coder:7b`), with a template fallback (`--no-ai`).
+
+```bash
+gqlstrike scan --url http://127.0.0.1:4000/graphql --no-ai --json-out findings.json
+```
+
+## Usage reference
+
+```bash
+gqlstrike --help
+gqlstrike scan --help
+gqlstrike authz --help
+```
+
+Common `authz` options:
+
+| Option | Purpose |
+| --- | --- |
+| `--identity name="Header: value"` | A test identity (repeatable, at least two). |
+| `--auth-a` / `--auth-b` | Shorthand for two identities named `a` and `b`. |
+| `--anon / --no-anon` | Anonymous replay to drop public objects (default: on). |
+| `--schema PATH` | SDL or introspection JSON when introspection is disabled. |
+| `--max-depth N` | Max nested path depth (default 3). |
+| `--sensitive-fields a,b` | Extra sensitive field names. |
+| `--output`, `--json-out`, `--sarif-out` | Markdown, JSON and SARIF reports. |
+| `--proxy URL` | Send traffic through a proxy such as Burp Suite (`http://127.0.0.1:8080`). |
+| `--delay SECONDS` | Delay between requests. |
+
+Secrets in headers (`Authorization`, cookies, API keys, JWT-like values) are masked in all reports.
+
+## Requirements and installation
 
 - Python **3.10+**
-- Optional: **Ollama** at `http://localhost:11434` with `qwen2.5-coder:7b` pulled (`ollama pull qwen2.5-coder:7b`)
-
-## Installation
+- Optional, for `scan` AI reports: [Ollama](https://ollama.com/) on `http://localhost:11434` with `qwen2.5-coder:7b`
 
 ```bash
-cd gqlstrike
 python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
-# for tests:
-pip install -e ".[dev]"
-```
-
-## Usage
-
-### Scan (misconfig / fuzz)
-
-```bash
-# Basic scan (uses Ollama if available)
-gqlstrike scan --url http://127.0.0.1:4000/graphql
-
-# Custom headers
-gqlstrike scan --url http://127.0.0.1:4000/graphql --headers "Authorization: Bearer TOKEN"
-
-# Burp Suite upstream proxy + rate limit + template report
-gqlstrike scan --url http://127.0.0.1:4000/graphql \
-  --proxy http://127.0.0.1:8080 --delay 0.5 --no-ai --json-out findings.json
-```
-
-### Authz (multi-path authorization)
-
-Provide **at least two** test identities you control. Examples use loopback only.
-
-```bash
-gqlstrike authz --url http://127.0.0.1:4000/graphql \
-  --identity alice="Authorization: Bearer TOKEN_ALICE" \
-  --identity bob="Authorization: Bearer TOKEN_BOB" \
-  --output authz-report.md \
-  --json-out authz-findings.json \
-  --sarif-out authz.sarif
-
-# Shorthand (names a / b)
-gqlstrike authz --url http://127.0.0.1:4000/graphql \
-  --auth-a "Authorization: Bearer TOKEN_A" \
-  --auth-b "Authorization: Bearer TOKEN_B"
-
-# Schema file when introspection is disabled (SDL or introspection JSON)
-gqlstrike authz --url http://127.0.0.1:4000/graphql \
-  --identity alice="Authorization: Bearer TOKEN_ALICE" \
-  --identity bob="Authorization: Bearer TOKEN_BOB" \
-  --schema ./schema.graphql
-
-# Disable anonymous public-object control
-gqlstrike authz --url http://127.0.0.1:4000/graphql \
-  --identity alice="Authorization: Bearer TOKEN_ALICE" \
-  --identity bob="Authorization: Bearer TOKEN_BOB" \
-  --no-anon
-```
-
-`--anon` (default) replays the same probe without credentials. If the anonymous run returns the same object, it is treated as **public**, not a BOLA finding.
-
-### Module invocation
-
-```bash
-python -m gqlstrike scan --url http://127.0.0.1:4000/graphql --no-ai
-python -m gqlstrike authz --url http://127.0.0.1:4000/graphql \
-  --auth-a "Authorization: Bearer A" --auth-b "Authorization: Bearer B"
-```
-
-## Project layout
-
-```
-gqlstrike/
-├── core/
-│   ├── introspection.py
-│   ├── fuzzer.py
-│   ├── analyzer.py
-│   ├── ai_reporter.py
-│   ├── identity.py          # authz identities + masking + transport
-│   ├── schema_model.py      # walkable schema
-│   ├── id_harvest.py        # object IDs + Relay global IDs
-│   ├── path_graph.py        # access paths (direct/node/nested)
-│   ├── probe_builder.py     # aliased multi-path probes
-│   ├── authz_classify.py    # verdicts
-│   ├── authz.py             # orchestrator
-│   └── lab_schema.py        # in-process GraphQL lab (tests only)
-├── payloads/
-├── output/
-│   ├── reporter.py
-│   └── authz_reporter.py
-├── cli.py
-└── ...
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"          # tool + test dependencies
 ```
 
 ## Tests
 
 ```bash
-pip install -e ".[dev]"
-pytest
+pytest -q
 ```
 
-Tests use an in-process GraphQL lab (no network): policies `protected`, `open_node`, `open_nested`, and `public`.
+The suite (22 tests) runs without network against the in-process lab, with four access policies:
 
-## License
+| Policy | Behaviour of the lab | Expected result |
+| --- | --- | --- |
+| `protected` | Every path checks ownership | No leak |
+| `open_node` | `user(id:)` checks ownership, `node(id:)` does not | Leak via `node` / `nodes` |
+| `open_nested` | Direct access denied, `organization.members` leaks | Leak via nested path |
+| `public` | Everything readable | Reported as public, not as a leak |
 
-MIT — see [LICENSE](LICENSE).
+Other tests cover identity parsing, secret masking, curl / raw HTTP generation, Relay global IDs, path enumeration, probe building, classification and report export (Markdown, JSON, SARIF 2.1.0).
+
+## Project layout
+
+```
+gqlstrike/
+├── cli.py                    # Click commands: scan, authz
+├── core/
+│   ├── introspection.py      # introspection + suggestion enumeration
+│   ├── fuzzer.py             # scan probes
+│   ├── analyzer.py           # scan heuristics
+│   ├── ai_reporter.py        # optional Ollama report
+│   ├── identity.py           # authz identities, secret masking, transport
+│   ├── schema_model.py       # walkable schema
+│   ├── id_harvest.py         # object IDs + Relay global IDs
+│   ├── path_graph.py         # access paths (direct / node / nested)
+│   ├── probe_builder.py      # aliased multi-path probes
+│   ├── authz_classify.py     # verdicts
+│   ├── authz.py              # orchestrator
+│   └── lab_schema.py         # in-process vulnerable lab (tests and demo)
+├── output/
+│   ├── reporter.py           # scan reports
+│   └── authz_reporter.py     # authz Markdown / JSON / SARIF
+└── payloads/                 # scan payloads (JSON)
+examples/
+└── lab_server.py             # serves the lab on 127.0.0.1 for the demo
+tests/                        # pytest suite
+```
+
+## Limitations
+
+- `authz` tests **read** access only. Mutations (write access) are not tested.
+- Subscriptions are not covered.
+- Without introspection or a schema file, the path graph is limited to what field suggestions reveal.
+- Severity scores are heuristic ("CVSS-like"), not official CVSS vectors.
+
+Planned ideas are listed in [`PLAN_AUTHZ_V2.md`](PLAN_AUTHZ_V2.md) (for example import of real operations from HAR / Burp exports, opt-in write tests).
