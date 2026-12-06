@@ -105,6 +105,22 @@ def compare_responses(
     }
 
 
+def has_data(body: Any) -> bool:
+    """True when a GraphQL response carries at least one non-null value under `data`."""
+    if not isinstance(body, dict):
+        return False
+    data = body.get("data")
+    return isinstance(data, dict) and any(v is not None for v in data.values())
+
+
+def operation_succeeded(body: Any) -> bool:
+    """True when a GraphQL response has non-null data and no `errors`."""
+    if not isinstance(body, dict):
+        return False
+    errs = body.get("errors")
+    return has_data(body) and not (isinstance(errs, list) and errs)
+
+
 def analyze_graphql_errors(errors: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """Flag verbose GraphQL errors that may leak implementation details."""
     findings: list[dict[str, Any]] = []
