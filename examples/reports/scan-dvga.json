@@ -1,0 +1,61 @@
+{
+  "generated_at": "2026-12-06T21:43:23.754231+00:00",
+  "tool": "GQLStrike",
+  "version": "0.2.0",
+  "metadata": {
+    "url": "http://127.0.0.1:5013/graphql",
+    "introspection_method": "introspection",
+    "mutation_fields_count": 7,
+    "graphql_errors": []
+  },
+  "findings": [
+    {
+      "id": "dcd6833ebdf3",
+      "title": "Potential IDOR/BOLA on mutation `editPaste`",
+      "severity": "HIGH",
+      "confidence": "medium",
+      "cvss_score": 8.4,
+      "category": "idor",
+      "description": "`editPaste` returned data without errors for client-chosen values of `id`. Check that the caller is allowed to act on each referenced object.",
+      "evidence": "{\n  \"field\": \"editPaste\",\n  \"arg\": \"id\",\n  \"accepted_values\": [\n    {\n      \"value\": 1,\n      \"status\": 200,\n      \"clean\": true,\n      \"verbose_error\": false,\n      \"snippet\": \"{\\\"data\\\":{\\\"editPaste\\\":{\\\"__typename\\\":\\\"EditPaste\\\"}}}\"\n    },\n    {\n      \"value\": 2,\n      \"status\": 200,\n      \"clean\": true,\n      \"verbose_error\": false,\n      \"snippet\": \"{\\\"data\\\":{\\\"editPaste\\\":{\\\"__typename\\\":\\\"EditPaste\\\"}}}\"\n    }\n  ]\n}",
+      "remediation": "Enforce per-object authorization in resolvers; avoid relying on client-supplied IDs alone.",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization"
+    },
+    {
+      "id": "62e8fccb2a69",
+      "title": "Potential IDOR/BOLA on mutation `deletePaste`",
+      "severity": "HIGH",
+      "confidence": "medium",
+      "cvss_score": 8.4,
+      "category": "idor",
+      "description": "`deletePaste` returned data without errors for client-chosen values of `id`. Check that the caller is allowed to act on each referenced object.",
+      "evidence": "{\n  \"field\": \"deletePaste\",\n  \"arg\": \"id\",\n  \"accepted_values\": [\n    {\n      \"value\": 1,\n      \"status\": 200,\n      \"clean\": true,\n      \"verbose_error\": false,\n      \"snippet\": \"{\\\"data\\\":{\\\"deletePaste\\\":{\\\"__typename\\\":\\\"DeletePaste\\\"}}}\"\n    },\n    {\n      \"value\": 2,\n      \"status\": 200,\n      \"clean\": true,\n      \"verbose_error\": false,\n      \"snippet\": \"{\\\"data\\\":{\\\"deletePaste\\\":{\\\"__typename\\\":\\\"DeletePaste\\\"}}}\"\n    },\n    {\n      \"value\": 0,\n      \"status\": 200,\n      \"clean\": true,\n      \"verbose_error\": false,\n      \"snippet\": \"{\\\"data\\\":{\\\"deletePaste\\\":{\\\"__typename\\\":\\\"DeletePaste\\\"}}}\"\n    },\n    {\n      \"value\": -1,\n      \"status\": 200,\n      \"clean\": true,\n      \"verbose_error\": false,\n      \"snippet\": \"{\\\"data\\\":{\\\"deletePaste\\\":{\\\"__typename\\\":\\\"DeletePaste\\\"}}}\"\n    }\n  ]\n}",
+      "remediation": "Enforce per-object authorization in resolvers; avoid relying on client-supplied IDs alone.",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization"
+    },
+    {
+      "id": "0e5f5c8343df",
+      "title": "GraphQL batching/array endpoint accepted",
+      "severity": "MEDIUM",
+      "confidence": "low",
+      "cvss_score": 5.4,
+      "category": "batching",
+      "description": "Server accepted a JSON array of operations; may bypass rate limits or enable brute force.",
+      "evidence": "[{\"data\":{\"__typename\":\"Query\"}},{\"data\":{\"__typename\":\"Query\"}},{\"data\":{\"__typename\":\"Query\"}}]",
+      "remediation": "Disable batching or enforce per-operation limits and auth.",
+      "owasp": "API4:2023 \u2014 Unrestricted Resource Consumption"
+    },
+    {
+      "id": "c6c810fe5388",
+      "title": "GraphQL schema exposed via introspection",
+      "severity": "MEDIUM",
+      "confidence": "low",
+      "cvss_score": 4.9,
+      "category": "graphql_misconfiguration",
+      "description": "Introspection returned `__schema` data (full dump or partial), which aids attackers in crafting targeted queries.",
+      "evidence": "Introspection query produced schema types/fields in the response",
+      "remediation": "Disable introspection in production or gate behind auth; use persisted queries.",
+      "owasp": "API8:2023 \u2014 Security Misconfiguration"
+    }
+  ]
+}
