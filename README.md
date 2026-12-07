@@ -261,7 +261,7 @@ examples/
 lab/
 ├── docker-compose.yml        # DVGA on 127.0.0.1:5013
 └── run_dvga_local.sh         # DVGA without Docker (uv + Python 3.10)
-docs/                         # demo.gif, demo.cast, demo.sh
+docs/                         # demo.gif/.cast/.sh (DVGA), demo-invoice-lab.gif/.cast/.sh
 tests/                        # pytest suite
 Makefile                      # install, test, lab, scan-lab, authz-demo
 ```
@@ -285,6 +285,26 @@ gqlstrike authz --url http://127.0.0.1:4010/vuln/graphql --schema schema.graphql
 > **Warning.** `--allow-writes` changes or deletes data on the target. Use only on systems you
 > own or have explicit written permission to test. Prefer a disposable local lab and reset
 > between runs.
+
+## Benchmark on a harder lab (twin traps)
+
+![GQLStrike on the invoice lab: findings on /vuln, silence on /twin](docs/demo-invoice-lab.gif)
+
+DVGA is useful, but a scanner can look good on it simply by reporting a lot. To measure **false positives** too, I built a small private companion lab (a GraphQL invoice API, localhost only). It is not published yet, so there is no link. It has **5 planted flaws**, and every flaw has a **twin trap**:
+
+- `/vuln/graphql` contains the flaw (and some look-alike traps, for example an object returned with HTTP 200 whose sensitive fields are `null` + `Forbidden`: nothing leaked).
+- `/twin/graphql` is the same API with the flaw fixed. A good tool must stay **silent** there.
+
+The five flaws: introspection off but field suggestions on, a nested authorization gap (`organization { members { email } }`), a `node(id:)` leak next to a guarded `invoice(id:)`, mass assignment of `role` (only provable with a read-back, because the response echoes the value), and a read-only token that can still approve and delete other users' invoices.
+
+Measured results (my own runs, 2026-12-07, on the lab running on loopback):
+
+| gqlstrike | planted flaws found on `/vuln` | false positives |
+|---|---|---|
+| before the fixes in this branch | 0 / 5 | 6 |
+| this branch | **5 / 5** | **0** (and 0 findings on `/twin`) |
+
+In the recording above, `scan` reports 1 finding on `/vuln` and `authz --allow-writes` reports 13 findings (several identity pairs per flaw), then both report nothing on `/twin`. The commands are in [`docs/demo-invoice-lab.sh`](docs/demo-invoice-lab.sh); the asciinema recording is [`docs/demo-invoice-lab.cast`](docs/demo-invoice-lab.cast). This is a benchmark on one small lab I wrote myself, not a claim about real-world coverage.
 
 ## Limitations
 

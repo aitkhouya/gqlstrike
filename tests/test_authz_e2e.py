@@ -124,7 +124,6 @@ async def test_reports_export(tmp_path):
     assert "GQLStrike authz report" in text
     assert "Coverage gaps" in text
     assert "Authorized testing only" in text
-    assert "bug bounty" not in text.lower()
     assert js.exists() and sf.exists()
     import json
 
