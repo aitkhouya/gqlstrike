@@ -17,7 +17,7 @@ from rich.table import Table
 
 from gqlstrike import __version__
 from gqlstrike.core.ai_reporter import generate_ai_markdown, template_markdown_report
-from gqlstrike.core.analyzer import aggregate_findings, analyze_graphql_errors, analyze_introspection_exposed, build_finding
+from gqlstrike.core.analyzer import aggregate_findings, analyze_graphql_errors, analyze_introspection_exposed, analyze_suggestions_enabled, build_finding
 from gqlstrike.core.fuzzer import load_idor_values, mutation_fields_from_summary, run_fuzz_campaign
 from gqlstrike.core.introspection import fetch_robots_respect, run_introspection, summarize_schema_for_fuzzer
 from gqlstrike.output.reporter import export_json, export_markdown
@@ -186,6 +186,13 @@ def scan(
                 "partial",
             )
             findings.extend(analyze_introspection_exposed(intro_enabled))
+            findings.extend(
+                analyze_suggestions_enabled(
+                    introspection_enabled=intro_enabled,
+                    method=str(intro.get("method") or ""),
+                    suggested_fields=list(intro.get("discovered_fields") or []),
+                )
+            )
 
             raw = intro.get("raw_response")
             if isinstance(raw, dict) and isinstance(raw.get("errors"), list):

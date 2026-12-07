@@ -98,3 +98,22 @@ async def test_auth_bypass_reported_once_per_mutation():
     fields = [{"name": "resetPassword", "args": []}]
     findings = await _campaign(handler, fields, run_idor=False, run_mass_assign=False)
     assert [f["category"] for f in findings] == ["auth_bypass"]
+
+
+def test_analyze_suggestions_enabled_low_finding():
+    from gqlstrike.core.analyzer import analyze_suggestions_enabled
+
+    assert analyze_suggestions_enabled(
+        introspection_enabled=True, method="introspection", suggested_fields=["me"]
+    ) == []
+    assert analyze_suggestions_enabled(
+        introspection_enabled=False, method="suggestion_enumeration", suggested_fields=[]
+    ) == []
+    hits = analyze_suggestions_enabled(
+        introspection_enabled=False,
+        method="suggestion_enumeration",
+        suggested_fields=["me", "invoice"],
+    )
+    assert len(hits) == 1
+    assert hits[0]["severity"] == "LOW"
+    assert "suggestions" in hits[0]["title"].lower()
