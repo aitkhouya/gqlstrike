@@ -16,6 +16,15 @@ Outcome = Literal[
     "INCONCLUSIVE",
 ]
 
+_AUTHZ_DENY_MARKERS = (
+    "forbidden",
+    "unauthorized",
+    "access denied",
+    "not authorized",
+    "permission",
+    "not allowed",
+)
+
 
 @dataclass
 class AliasVerdict:
@@ -58,6 +67,45 @@ def _errors_by_alias(body: dict[str, Any] | None) -> dict[str, str]:
     return out
 
 
+def _field_error_paths(body: dict[str, Any] | None) -> dict[str, set[str]]:
+    """Map alias → set of dotted field paths under that alias that carried an error."""
+    out: dict[str, set[str]] = {}
+    if not body:
+        return out
+    errs = body.get("errors")
+    if not isinstance(errs, list):
+        return out
+    for e in errs:
+        if not isinstance(e, dict):
+            continue
+        path = e.get("path")
+        if not isinstance(path, list) or not path:
+            continue
+        alias = str(path[0])
+        rest = path[1:]
+        if not rest:
+            out.setdefault(alias, set()).add("")
+            continue
+        parts: list[str] = []
+        for p in rest:
+            if isinstance(p, int):
+                if parts:
+                    parts[-1] = f"{parts[-1]}[{p}]"
+                else:
+                    parts.append(f"[{p}]")
+            else:
+                parts.append(str(p))
+        out.setdefault(alias, set()).add(".".join(parts))
+    return out
+
+
+def _is_authz_message(msg: str | None) -> bool:
+    if not msg:
+        return False
+    low = msg.lower()
+    return any(m in low for m in _AUTHZ_DENY_MARKERS)
+
+
 def _is_denied(value: Any, err: str | None) -> bool:
     if value is None:
         return True
@@ -90,6 +138,106 @@ def _field_map(value: Any) -> dict[str, Any]:
     return flatten_fields(value)
 
 
+def _leaf_name(path: str) -> str:
+    """Last segment of a dotted path, ignoring list indices."""
+    cleaned = path.replace("[", ".").replace("]", "")
+    parts = [p for p in cleaned.split(".") if p and not p.isdigit()]
+    return parts[-1].lower() if parts else path.lower()
+
+
+def _is_sensitive_key(key: str, sens: set[str]) -> bool:
+    cleaned = key.replace("[", ".").replace("]", "")
+    return any(part.lower() in sens for part in cleaned.split(".") if part)
+
+
+def _visible_sensitive(
+    flat: dict[str, Any],
+    sens: set[str],
+    *,
+    denied_fields: set[str],
+) -> dict[str, Any]:
+    """Non-null sensitive fields that were NOT denied by a field-level authz error."""
+    out: dict[str, Any] = {}
+    for k, v in flat.items():
+        if v is None or v == "" or v == [] or v == {}:
+            continue
+        if not _is_sensitive_key(k, sens):
+            continue
+        # If this exact path (or its leaf) has a Forbidden error, skip.
+        if k in denied_fields or _leaf_name(k) in {_leaf_name(d) for d in denied_fields}:
+            continue
+        out[k] = v
+    return out
+
+
+def _denied_sensitive_only(
+    flat: dict[str, Any],
+    sens: set[str],
+    *,
+    denied_fields: set[str],
+    alias_err: str | None,
+) -> bool:
+    """
+    True when the response shape looks like the common trap:
+    object present (id/number/…) but every sensitive field is null with a
+    Forbidden/authorization error at that field path — i.e. access denied,
+    not a leak.
+    """
+    sens_keys = [k for k in flat if _is_sensitive_key(k, sens)]
+    if not sens_keys:
+        # No sensitive fields selected at all → do not call this a value leak
+        # based on shape alone. Treat as denied if the alias itself errored,
+        # otherwise leave to other rules.
+        return bool(alias_err and _is_authz_message(alias_err))
+
+    visible = _visible_sensitive(flat, sens, denied_fields=denied_fields)
+    if visible:
+        return False
+
+    # Every sensitive field is null/empty. Confirm they were denied, not merely absent.
+    denied_leaves = {_leaf_name(d) for d in denied_fields}
+    for k in sens_keys:
+        v = flat[k]
+        if v is not None and v != "" and v != [] and v != {}:
+            return False
+        leaf = _leaf_name(k)
+        if leaf in denied_leaves or k in denied_fields:
+            continue
+        # null without an authz error on that field → not the trap pattern
+        if alias_err and _is_authz_message(alias_err):
+            continue
+        return False
+    return True
+
+
+def _matching_owner_values(
+    attacker_flat: dict[str, Any],
+    owner_flat: dict[str, Any] | None,
+    sens: set[str],
+) -> dict[str, Any]:
+    """Sensitive attacker values that equal the owner's baseline values."""
+    if not owner_flat:
+        return {}
+    out: dict[str, Any] = {}
+    for k, v in attacker_flat.items():
+        if v is None or v == "" or v == [] or v == {}:
+            continue
+        if not _is_sensitive_key(k, sens):
+            continue
+        if k in owner_flat and owner_flat[k] == v and owner_flat[k] is not None:
+            out[k] = v
+            continue
+        # Also match by leaf name when paths differ slightly (list index, etc.)
+        leaf = _leaf_name(k)
+        for ok, ov in owner_flat.items():
+            if ov is None:
+                continue
+            if _leaf_name(ok) == leaf and ov == v and _is_sensitive_key(ok, sens):
+                out[k] = v
+                break
+    return out
+
+
 def classify_probe_response(
     probe: Probe,
     body: dict[str, Any] | None,
@@ -101,19 +249,18 @@ def classify_probe_response(
     """
     Classify each alias in a probe response.
 
-    Rules:
+    Rules (value-based, not shape-based):
     - control alias missing/denied → INCONCLUSIVE for the whole cross-test
-      (individual path aliases still get a verdict, but findings should be
-      marked inconclusive).
-    - path alias denied → DENIED
+    - path alias fully denied → DENIED
+    - sensitive fields null + Forbidden at errors[].path → DENIED (trap / twin)
     - path alias returns data AND anonymous returns the same → PUBLIC
-    - path alias returns data matching victim baseline → LEAK_OBJECT
-    - path alias returns sensitive fields not present / null on a denied
-      direct path sibling → LEAK_FIELD (BOPLA)
-    - path alias returns data → LEAK_OBJECT (default when control ok)
+    - path alias returns sensitive values matching the owner's baseline → LEAK
+    - path alias returns sensitive values while a sibling direct path is denied → LEAK_FIELD
+    - non-sensitive shape alone (id/number present, secrets null) is NOT a leak
     """
     sens = sensitive or sensitive_field_names()
     err_map = _errors_by_alias(body)
+    field_errs = _field_error_paths(body)
     data = (body or {}).get("data") if isinstance(body, dict) else None
     data = data if isinstance(data, dict) else {}
 
@@ -133,7 +280,21 @@ def classify_probe_response(
             control_ok = False
             control_outcome = "INCONCLUSIVE"
         else:
-            control_outcome = "ALLOWED_OWN"
+            # Control can also be the trap shape on the attacker's own object if
+            # they somehow lack rights — treat that as control failure.
+            cflat = _field_map(cval)
+            cdenied = field_errs.get(control_spec.alias, set())
+            if _denied_sensitive_only(cflat, sens, denied_fields=cdenied, alias_err=cerr):
+                # Own object with only public leaves is still a valid control
+                # when the attacker is reading their own record and sensitive
+                # fields are intentionally empty — only fail if EVERYTHING is denied.
+                if cval is None:
+                    control_ok = False
+                    control_outcome = "INCONCLUSIVE"
+                else:
+                    control_outcome = "ALLOWED_OWN"
+            else:
+                control_outcome = "ALLOWED_OWN"
 
     alias_verdicts: list[AliasVerdict] = []
     public_aliases: set[str] = set()
@@ -144,16 +305,26 @@ def classify_probe_response(
     for a in path_aliases:
         val = data.get(a.alias)
         err = err_map.get(a.alias)
-        if a.path.kind == "direct" and _is_denied(val, err):
+        flat = _field_map(val) if val is not None else {}
+        denied_f = field_errs.get(a.alias, set())
+        if a.path.kind == "direct" and (
+            _is_denied(val, err)
+            or not _nonempty_object(val)
+            or _denied_sensitive_only(flat, sens, denied_fields=denied_f, alias_err=err)
+        ):
             denied_direct = True
 
     for a in path_aliases:
         val = data.get(a.alias)
-        err = err_map.get(a.alias)
+        err = err_map.get(a.alias) or err_map.get("*")
         view = val
         if isinstance(val, list):
             view = val[0] if val else None
 
+        flat = _field_map(view) if view is not None else {}
+        denied_f = field_errs.get(a.alias, set())
+
+        # Whole-alias deny or empty
         if _is_denied(view, err) or not _nonempty_object(view):
             alias_verdicts.append(
                 AliasVerdict(
@@ -164,6 +335,21 @@ def classify_probe_response(
                     value=val,
                     error_message=err,
                     notes="control failed" if not control_ok else "access denied",
+                )
+            )
+            continue
+
+        # Trap / twin: shape present, sensitive fields null + Forbidden → DENIED
+        if _denied_sensitive_only(flat, sens, denied_fields=denied_f, alias_err=err):
+            alias_verdicts.append(
+                AliasVerdict(
+                    alias=a.alias,
+                    path_id=a.path.path_id,
+                    path_kind=a.path.kind,
+                    outcome="INCONCLUSIVE" if not control_ok else "DENIED",
+                    value=val,
+                    error_message=err,
+                    notes="sensitive fields null with authorization error (denied, not a leak)",
                 )
             )
             continue
@@ -184,15 +370,10 @@ def classify_probe_response(
             )
             continue
 
-        flat = _field_map(view)
+        visible_sens = _visible_sensitive(flat, sens, denied_fields=denied_f)
+        owner_match = _matching_owner_values(flat, victim_baseline_fields, sens)
         leaked = sorted(flat.keys())
-        sens_hits = sorted(
-            {
-                k
-                for k in leaked
-                if any(part.lower() in sens for part in k.replace("[", ".").replace("]", "").split("."))
-            }
-        )
+        sens_hits = sorted(set(list(visible_sens.keys()) + list(owner_match.keys())))
 
         if not control_ok:
             alias_verdicts.append(
@@ -209,7 +390,30 @@ def classify_probe_response(
             )
             continue
 
-        if sens_hits and denied_direct and a.path.kind in {"nested", "node", "nodes"}:
+        # Value-based leak: attacker sees the same sensitive values the owner sees
+        if owner_match:
+            if a.path.kind == "nested":
+                outcome = "LEAK_FIELD"
+            else:
+                # node / direct / nodes: full-object secret values → LEAK_OBJECT
+                outcome = "LEAK_OBJECT"
+            alias_verdicts.append(
+                AliasVerdict(
+                    alias=a.alias,
+                    path_id=a.path.path_id,
+                    path_kind=a.path.kind,
+                    outcome=outcome,
+                    value=val,
+                    leaked_fields=leaked,
+                    leaked_sensitive_fields=sorted(owner_match.keys()),
+                    notes="attacker-visible sensitive values match owner baseline",
+                )
+            )
+            continue
+
+        # Sensitive values present but no owner baseline to compare — still a
+        # leak if they are non-null and a sibling direct path is denied.
+        if visible_sens and denied_direct and a.path.kind in {"nested", "node", "nodes"}:
             alias_verdicts.append(
                 AliasVerdict(
                     alias=a.alias,
@@ -218,45 +422,38 @@ def classify_probe_response(
                     outcome="LEAK_FIELD",
                     value=val,
                     leaked_fields=leaked,
-                    leaked_sensitive_fields=sens_hits,
+                    leaked_sensitive_fields=sorted(visible_sens.keys()),
                     notes="sensitive fields via alternate path while direct denied",
                 )
             )
             continue
 
-        if victim_baseline_fields:
-            overlap = {
-                k: flat[k]
-                for k in flat
-                if k in victim_baseline_fields and flat[k] == victim_baseline_fields[k]
-            }
-            if overlap or flat:
-                outcome: Outcome = "LEAK_FIELD" if sens_hits and a.path.kind == "nested" else "LEAK_OBJECT"
-                alias_verdicts.append(
-                    AliasVerdict(
-                        alias=a.alias,
-                        path_id=a.path.path_id,
-                        path_kind=a.path.kind,
-                        outcome=outcome,
-                        value=val,
-                        leaked_fields=leaked,
-                        leaked_sensitive_fields=sens_hits,
-                    )
+        if visible_sens:
+            outcome = "LEAK_FIELD" if a.path.kind == "nested" else "LEAK_OBJECT"
+            alias_verdicts.append(
+                AliasVerdict(
+                    alias=a.alias,
+                    path_id=a.path.path_id,
+                    path_kind=a.path.kind,
+                    outcome=outcome,
+                    value=val,
+                    leaked_fields=leaked,
+                    leaked_sensitive_fields=sorted(visible_sens.keys()),
+                    notes="non-null sensitive fields returned to attacker",
                 )
-                continue
+            )
+            continue
 
-        outcome = "LEAK_FIELD" if (sens_hits and a.path.kind == "nested" and denied_direct) else "LEAK_OBJECT"
-        if sens_hits and a.path.kind == "nested":
-            outcome = "LEAK_FIELD"
+        # Non-sensitive shape only (id / number / …) — not a confirmed leak
         alias_verdicts.append(
             AliasVerdict(
                 alias=a.alias,
                 path_id=a.path.path_id,
                 path_kind=a.path.kind,
-                outcome=outcome,
+                outcome="DENIED",
                 value=val,
                 leaked_fields=leaked,
-                leaked_sensitive_fields=sens_hits,
+                notes="object shape without attacker-visible sensitive values",
             )
         )
 
