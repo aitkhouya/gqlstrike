@@ -340,6 +340,25 @@ def scan(
     help='Seed object ids for nested paths: Type=id (repeatable). Example: --seed-ids Organization=10',
 )
 @click.option(
+    "--allow-writes/--no-allow-writes",
+    default=False,
+    show_default=True,
+    help="Opt-in: run mutation checks (mass assignment / BFLA). OFF by default. Mutates the target.",
+)
+@click.option(
+    "--mutation",
+    "mutations",
+    multiple=True,
+    default=(),
+    help="Allowlisted mutation field name (repeatable). Required with --allow-writes.",
+)
+@click.option(
+    "--readonly-identity",
+    multiple=True,
+    default=(),
+    help="Mark a named --identity as read-only for BFLA write tests (repeatable).",
+)
+@click.option(
     "--output",
     type=click.Path(path_type=Path),
     default=None,
@@ -382,6 +401,9 @@ def authz(
     max_depth: int,
     sensitive_fields: str | None,
     seed_ids: tuple[str, ...],
+    allow_writes: bool,
+    mutations: tuple[str, ...],
+    readonly_identity: tuple[str, ...],
     output: Path | None,
     json_out: Path | None,
     sarif_out: Path | None,
@@ -414,6 +436,33 @@ def authz(
             raise SystemExit(2)
     by_name = {i["name"]: i for i in idents}
     idents = list(by_name.values())
+    ro_names = {n.strip() for n in readonly_identity if n and n.strip()}
+    unknown_ro = sorted(ro_names - {i["name"] for i in idents})
+    if unknown_ro:
+        console.print(
+            f"[red]Unknown --readonly-identity:[/red] {', '.join(unknown_ro)} "
+            "(must match a --identity name)."
+        )
+        raise SystemExit(2)
+    for i in idents:
+        if i["name"] in ro_names:
+            i["readonly"] = True
+    if allow_writes and not mutations:
+        console.print(
+            "[red]--allow-writes requires an explicit --mutation allowlist[/red] "
+            "(example: --mutation updateProfile --mutation approveInvoice)."
+        )
+        raise SystemExit(2)
+    if allow_writes:
+        console.print(
+            Panel.fit(
+                "WRITE CHECKS ENABLED. gqlstrike will call the allowlisted mutations "
+                "on the target and may change or delete data. Use only on systems you "
+                "own or have explicit written permission to test. Prefer a disposable lab.",
+                title="Write checks",
+                border_style="red",
+            )
+        )
     if len(idents) < 2:
         console.print(
             "[red]Need at least two identities[/red] "
@@ -463,6 +512,8 @@ def authz(
             max_depth=max_depth,
             sensitive_fields=sens,
             seed_ids=seeds,
+            allow_writes=allow_writes,
+            allowed_mutations=list(mutations) if mutations else None,
             proxy=proxy,
             delay_s=delay,
             progress_cb=on_progress,
@@ -495,7 +546,7 @@ def authz(
         "LOW": "green",
         "INFO": "cyan",
     }
-    shown = [f for f in report.findings if f.get("outcome") in {"LEAK_OBJECT", "LEAK_FIELD"}]
+    shown = [f for f in report.findings if f.get("outcome") in {"LEAK_OBJECT", "LEAK_FIELD"} or f.get("category") in {"mass_assignment", "bfla"}]
     for f in shown:
         color = sev_colors.get(str(f.get("severity")), "white")
         table.add_row(

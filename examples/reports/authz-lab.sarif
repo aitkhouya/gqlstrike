@@ -54,10 +54,10 @@
       },
       "results": [
         {
-          "ruleId": "bopla",
+          "ruleId": "bola",
           "level": "error",
           "message": {
-            "text": "BOPLA: bob reads alice's User via node path `node:User`"
+            "text": "BOLA: bob reads alice's User via node path `node:User`"
           },
           "properties": {
             "path_id": "node:User",
@@ -65,15 +65,15 @@
             "victim": "alice",
             "object_id": "1",
             "id_type": "User",
-            "outcome": "LEAK_FIELD",
-            "cvss_score": 7.1
+            "outcome": "LEAK_OBJECT",
+            "cvss_score": 8.1
           }
         },
         {
-          "ruleId": "bopla",
+          "ruleId": "bola",
           "level": "error",
           "message": {
-            "text": "BOPLA: bob reads alice's User via nodes path `nodes:User`"
+            "text": "BOLA: bob reads alice's User via nodes path `nodes:User`"
           },
           "properties": {
             "path_id": "nodes:User",
@@ -81,15 +81,15 @@
             "victim": "alice",
             "object_id": "1",
             "id_type": "User",
-            "outcome": "LEAK_FIELD",
-            "cvss_score": 7.1
+            "outcome": "LEAK_OBJECT",
+            "cvss_score": 8.1
           }
         },
         {
-          "ruleId": "bopla",
+          "ruleId": "bola",
           "level": "error",
           "message": {
-            "text": "BOPLA: alice reads bob's User via node path `node:User`"
+            "text": "BOLA: alice reads bob's User via node path `node:User`"
           },
           "properties": {
             "path_id": "node:User",
@@ -97,15 +97,15 @@
             "victim": "bob",
             "object_id": "2",
             "id_type": "User",
-            "outcome": "LEAK_FIELD",
-            "cvss_score": 7.1
+            "outcome": "LEAK_OBJECT",
+            "cvss_score": 8.1
           }
         },
         {
-          "ruleId": "bopla",
+          "ruleId": "bola",
           "level": "error",
           "message": {
-            "text": "BOPLA: alice reads bob's User via nodes path `nodes:User`"
+            "text": "BOLA: alice reads bob's User via nodes path `nodes:User`"
           },
           "properties": {
             "path_id": "nodes:User",
@@ -113,8 +113,8 @@
             "victim": "bob",
             "object_id": "2",
             "id_type": "User",
-            "outcome": "LEAK_FIELD",
-            "cvss_score": 7.1
+            "outcome": "LEAK_OBJECT",
+            "cvss_score": 8.1
           }
         }
       ]

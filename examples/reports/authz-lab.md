@@ -1,6 +1,6 @@
 # GQLStrike authz report
 
-- Generated: 2026-12-06T21:43:25.099957+00:00
+- Generated: 2026-12-07T11:39:34.563011+00:00
 - Tool: GQLStrike 0.2.0 (authz)
 - Target: `http://127.0.0.1:4000/graphql`
 - Identities: alice, bob
@@ -11,20 +11,20 @@
 ## Summary
 
 - Findings: **4** authorization leak(s)
-  - bopla: 4
+  - bola: 4
 
 ## Findings
 
-### [HIGH] BOPLA: bob reads alice's User via node path `node:User`
+### [HIGH] BOLA: bob reads alice's User via node path `node:User`
 
-- ID: `847b7b6dee91`
-- Category: `bopla` / API3:2023 — Broken Object Property Level Authorization
-- Confidence: high · CVSS-like: 7.1
+- ID: `e9e9e943f5e0`
+- Category: `bola` / API1:2023 — Broken Object Level Authorization
+- Confidence: high · CVSS-like: 8.1
 - Path: `node:User` (node)
 - Object: type=`User` id=`1`
 - Sensitive fields: `email`, `role`
 
-Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `node:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.
+Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `node:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.
 
 #### Evidence
 
@@ -212,16 +212,16 @@ Content-Length: 513
 
 Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path.
 
-### [HIGH] BOPLA: bob reads alice's User via nodes path `nodes:User`
+### [HIGH] BOLA: bob reads alice's User via nodes path `nodes:User`
 
-- ID: `6baa0b0a7e25`
-- Category: `bopla` / API3:2023 — Broken Object Property Level Authorization
-- Confidence: high · CVSS-like: 7.1
+- ID: `b3c9fe40ea61`
+- Category: `bola` / API1:2023 — Broken Object Level Authorization
+- Confidence: high · CVSS-like: 8.1
 - Path: `nodes:User` (nodes)
 - Object: type=`User` id=`1`
 - Sensitive fields: `email`, `role`
 
-Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `nodes:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.
+Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `nodes:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.
 
 #### Evidence
 
@@ -409,16 +409,16 @@ Content-Length: 513
 
 Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path.
 
-### [HIGH] BOPLA: alice reads bob's User via node path `node:User`
+### [HIGH] BOLA: alice reads bob's User via node path `node:User`
 
-- ID: `a6dbf208ba2f`
-- Category: `bopla` / API3:2023 — Broken Object Property Level Authorization
-- Confidence: high · CVSS-like: 7.1
+- ID: `87b7ca770a08`
+- Category: `bola` / API1:2023 — Broken Object Level Authorization
+- Confidence: high · CVSS-like: 8.1
 - Path: `node:User` (node)
 - Object: type=`User` id=`2`
 - Sensitive fields: `email`, `role`
 
-Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `node:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.
+Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `node:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.
 
 #### Evidence
 
@@ -606,16 +606,16 @@ Content-Length: 513
 
 Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path.
 
-### [HIGH] BOPLA: alice reads bob's User via nodes path `nodes:User`
+### [HIGH] BOLA: alice reads bob's User via nodes path `nodes:User`
 
-- ID: `acee352165f3`
-- Category: `bopla` / API3:2023 — Broken Object Property Level Authorization
-- Confidence: high · CVSS-like: 7.1
+- ID: `c7ab800a7a78`
+- Category: `bola` / API1:2023 — Broken Object Level Authorization
+- Confidence: high · CVSS-like: 8.1
 - Path: `nodes:User` (nodes)
 - Object: type=`User` id=`2`
 - Sensitive fields: `email`, `role`
 
-Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `nodes:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.
+Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `nodes:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.
 
 #### Evidence
 

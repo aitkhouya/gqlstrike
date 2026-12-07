@@ -99,21 +99,19 @@ Terminal summary:
 
 ```text
                             GQLStrike authz findings
-┏━━━━━━┳━━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Sev  ┃ Cat   ┃ Path  ┃ Title                                                 ┃
-┡━━━━━━╇━━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ HIGH │ bopla │ node  │ BOPLA: bob reads alice's User via node path           │
-│      │       │       │ `node:User`                                           │
-├──────┼───────┼───────┼───────────────────────────────────────────────────────┤
-│ HIGH │ bopla │ nodes │ BOPLA: bob reads alice's User via nodes path          │
-│      │       │       │ `nodes:User`                                          │
-├──────┼───────┼───────┼───────────────────────────────────────────────────────┤
-│ HIGH │ bopla │ node  │ BOPLA: alice reads bob's User via node path           │
-│      │       │       │ `node:User`                                           │
-├──────┼───────┼───────┼───────────────────────────────────────────────────────┤
-│ HIGH │ bopla │ nodes │ BOPLA: alice reads bob's User via nodes path          │
-│      │       │       │ `nodes:User`                                          │
-└──────┴───────┴───────┴───────────────────────────────────────────────────────┘
+┏━━━━━━┳━━━━━━┳━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Sev  ┃ Cat  ┃ Path  ┃ Title                                                  ┃
+┡━━━━━━╇━━━━━━╇━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ HIGH │ bola │ node  │ BOLA: bob reads alice's User via node path `node:User` │
+├──────┼──────┼───────┼────────────────────────────────────────────────────────┤
+│ HIGH │ bola │ nodes │ BOLA: bob reads alice's User via nodes path            │
+│      │      │       │ `nodes:User`                                           │
+├──────┼──────┼───────┼────────────────────────────────────────────────────────┤
+│ HIGH │ bola │ node  │ BOLA: alice reads bob's User via node path `node:User` │
+├──────┼──────┼───────┼────────────────────────────────────────────────────────┤
+│ HIGH │ bola │ nodes │ BOLA: alice reads bob's User via nodes path            │
+│      │      │       │ `nodes:User`                                           │
+└──────┴──────┴───────┴────────────────────────────────────────────────────────┘
 Coverage gaps: 2 (see report)
 Wrote authz-report.md
 Wrote authz-findings.json
@@ -147,10 +145,10 @@ With `--policy protected`, the same command prints `No confirmed BOLA/BOPLA leak
 
 1. **Schema** — introspection, or a schema file (`--schema`, SDL or introspection JSON). If introspection is disabled, field suggestions (`Did you mean …`) give a partial schema.
 2. **Path graph** — for each object type: direct queries with an ID argument, `node` / `nodes`, lists, nested fields (depth `--max-depth`, default 3, cycles avoided).
-3. **ID harvesting** — each identity collects its own object IDs (including Relay global IDs, base64 `Type:id`).
+3. **ID harvesting** — each identity collects its own object IDs (including Relay global IDs, base64 `Type:id`), and nested parent ids from `me { organization { id } }` (or `--seed-ids`).
 4. **Aliased probe** — for each pair (victim, attacker): one GraphQL request with one alias per path to the victim's object, and a `control` alias on the attacker's own object.
 5. **Anonymous replay** (`--anon`, on by default) — if an unauthenticated request gets the same object, it is **public**, not a leak.
-6. **Classification** — each alias is read from GraphQL `data` and `errors[].path` (HTTP 200 alone proves nothing).
+6. **Classification (values, not shape)** — a sensitive field that is `null` with a Forbidden/authorization error at `errors[].path` is **access denied**, not a leak. gqlstrike compares attacker-visible values to the owner's baseline. HTTP 200 with an object shell (`id`/`number` present, secrets null) is not a finding.
 7. **Evidence pack** — Markdown, JSON, optional SARIF 2.1.0, with masked headers, query, variables, response, curl and raw HTTP.
 
 ### Verdicts
@@ -164,7 +162,7 @@ With `--policy protected`, the same command prints `No confirmed BOLA/BOPLA leak
 | `PUBLIC` | The anonymous replay returns the same data → not reported as a leak. |
 | `INCONCLUSIVE` | The `control` alias failed (bad token or ID) → no conclusion. |
 
-Default sensitive field names include `email`, `phone`, `password`, `token`, `secret`, `iban`. Add more with `--sensitive-fields`.
+Default sensitive field names include `email`, `phone`, `password`, `token`, `secret`, `iban`, `role`, `memo`, `amount`, and similar. Add more with `--sensitive-fields`.
 
 Every report ends with **coverage gaps**: what could not be tested. An empty findings list does not mean the API is free of authorization bugs.
 
@@ -172,7 +170,7 @@ Every report ends with **coverage gaps**: what could not be tested. An empty fin
 
 `gqlstrike scan` looks for common GraphQL misconfigurations:
 
-- introspection dump, or suggestion-based enumeration when introspection is disabled;
+- introspection dump, or suggestion-based enumeration when introspection is disabled (reports a LOW finding when suggestions stay on while introspection is off);
 - fuzzing of mutations: ID substitution (IDOR/BOLA-style), undeclared-property probes on input-object arguments (mass assignment), auth-header bypass attempts, JSON batching detection, variable injection probes. A probe counts only when the server returns non-null data without GraphQL errors;
 - heuristic analysis (response size and structure, verbose errors) with CVSS-like scores;
 - optional report written by a local [Ollama](https://ollama.com/) model (`qwen2.5-coder:7b`), with a template fallback (`--no-ai`).
@@ -199,6 +197,10 @@ Common `authz` options:
 | `--schema PATH` | SDL or introspection JSON when introspection is disabled. |
 | `--max-depth N` | Max nested path depth (default 3). |
 | `--sensitive-fields a,b` | Extra sensitive field names. |
+| `--seed-ids Type=id` | Seed object ids for nested paths (repeatable), e.g. `Organization=10`. |
+| `--allow-writes` | **Opt-in.** Call allowlisted mutations. Mutates the target. Off by default. |
+| `--mutation NAME` | Mutation allowlist entry (repeatable). Required with `--allow-writes`. |
+| `--readonly-identity NAME` | Mark a `--identity` as read-only for BFLA write tests. |
 | `--output`, `--json-out`, `--sarif-out` | Markdown, JSON and SARIF reports. |
 | `--proxy URL` | Send traffic through a proxy such as Burp Suite (`http://127.0.0.1:8080`). |
 | `--delay SECONDS` | Delay between requests. |
@@ -217,7 +219,7 @@ Secrets in headers (`Authorization`, cookies, API keys, JWT-like values) are mas
 pytest -q
 ```
 
-The suite (30 tests) needs no external network and no Docker. Authorization tests use the in-process lab, with four access policies:
+The suite (39 tests) needs no external network and no Docker (one optional live test skips if the invoice lab is down). Authorization tests use the in-process lab, with four access policies:
 
 | Policy | Behaviour of the lab | Expected result |
 | --- | --- | --- |
@@ -245,8 +247,9 @@ gqlstrike/
 │   ├── id_harvest.py         # object IDs + Relay global IDs
 │   ├── path_graph.py         # access paths (direct / node / nested)
 │   ├── probe_builder.py      # aliased multi-path probes
-│   ├── authz_classify.py     # verdicts
+│   ├── authz_classify.py     # verdicts (value-based)
 │   ├── authz.py              # orchestrator
+│   ├── authz_writes.py       # opt-in mutation checks (mass assignment / BFLA)
 │   └── lab_schema.py         # in-process vulnerable lab (tests and demo)
 ├── output/
 │   ├── reporter.py           # scan reports
@@ -263,11 +266,32 @@ tests/                        # pytest suite
 Makefile                      # install, test, lab, scan-lab, authz-demo
 ```
 
+### Opt-in write checks (`--allow-writes`)
+
+Off by default. When enabled, gqlstrike only calls mutations you list with `--mutation`, and
+**proves** a finding with a three-phase read-back (owner baseline → attacker mutation → owner
+re-read). The mutation response echo alone is never enough (mass assignment twin trap).
+
+```bash
+gqlstrike authz --url http://127.0.0.1:4010/vuln/graphql --schema schema.graphql \
+  --identity alice="Authorization: Bearer token-alice" \
+  --identity bob="Authorization: Bearer token-bob" \
+  --identity alice-ro="Authorization: Bearer token-alice-ro" \
+  --readonly-identity alice-ro \
+  --allow-writes \
+  --mutation updateProfile --mutation approveInvoice --mutation deleteInvoice
+```
+
+> **Warning.** `--allow-writes` changes or deletes data on the target. Use only on systems you
+> own or have explicit written permission to test. Prefer a disposable local lab and reset
+> between runs.
+
 ## Limitations
 
-- `authz` tests **read** access only. Mutations (write access) are not tested.
+- Write checks are **opt-in** and limited to the mutations you allowlist; they are not a full
+  fuzz of every mutation.
 - Subscriptions are not covered.
 - Without introspection or a schema file, the path graph is limited to what field suggestions reveal.
 - Severity scores are heuristic ("CVSS-like"), not official CVSS vectors.
 
-Planned ideas are listed in [`PLAN_AUTHZ_V2.md`](PLAN_AUTHZ_V2.md) (for example import of real operations from HAR / Burp exports, opt-in write tests).
+Planned ideas are listed in [`PLAN_AUTHZ_V2.md`](PLAN_AUTHZ_V2.md) (for example import of real operations from HAR / Burp exports).

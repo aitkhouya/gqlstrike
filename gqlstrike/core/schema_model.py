@@ -182,6 +182,14 @@ def model_from_introspection_schema(schema: dict[str, Any], *, source: str = "in
                     fi = _field_info(f, types_index)
                     if fi:
                         info.fields[fi.name] = fi
+        # INPUT_OBJECT uses inputFields instead of fields
+        input_fields = t.get("inputFields")
+        if isinstance(input_fields, list):
+            for f in input_fields:
+                if isinstance(f, dict):
+                    fi = _field_info(f, types_index)
+                    if fi:
+                        info.fields[fi.name] = fi
         model_types[name] = info
 
     qt = schema.get("queryType")

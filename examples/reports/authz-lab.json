@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-06T21:43:25.100344+00:00",
+  "generated_at": "2026-12-07T11:39:34.563566+00:00",
   "tool": "GQLStrike",
   "mode": "authz",
   "version": "0.2.0",
@@ -9,7 +9,9 @@
     "testable_path_count": 7,
     "schema_source": "introspection",
     "has_node": true,
-    "max_depth": 3
+    "max_depth": 3,
+    "allow_writes": false,
+    "allowed_mutations": []
   },
   "identities": [
     "alice",
@@ -77,14 +79,14 @@
   ],
   "findings": [
     {
-      "id": "847b7b6dee91",
-      "title": "BOPLA: bob reads alice's User via node path `node:User`",
+      "id": "e9e9e943f5e0",
+      "title": "BOLA: bob reads alice's User via node path `node:User`",
       "severity": "HIGH",
       "confidence": "high",
-      "cvss_score": 7.1,
-      "category": "bopla",
-      "owasp": "API3:2023 \u2014 Broken Object Property Level Authorization",
-      "outcome": "LEAK_FIELD",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
       "attacker": "bob",
       "victim": "alice",
       "id_type": "User",
@@ -101,7 +103,7 @@
         "email",
         "role"
       ],
-      "description": "Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `node:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.",
+      "description": "Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `node:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
       "evidence": [
         {
           "phase": "attacker-cross",
@@ -156,14 +158,14 @@
       "remediation": "Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path."
     },
     {
-      "id": "6baa0b0a7e25",
-      "title": "BOPLA: bob reads alice's User via nodes path `nodes:User`",
+      "id": "b3c9fe40ea61",
+      "title": "BOLA: bob reads alice's User via nodes path `nodes:User`",
       "severity": "HIGH",
       "confidence": "high",
-      "cvss_score": 7.1,
-      "category": "bopla",
-      "owasp": "API3:2023 \u2014 Broken Object Property Level Authorization",
-      "outcome": "LEAK_FIELD",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
       "attacker": "bob",
       "victim": "alice",
       "id_type": "User",
@@ -180,7 +182,7 @@
         "email",
         "role"
       ],
-      "description": "Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `nodes:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.",
+      "description": "Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `nodes:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
       "evidence": [
         {
           "phase": "attacker-cross",
@@ -235,14 +237,14 @@
       "remediation": "Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path."
     },
     {
-      "id": "a6dbf208ba2f",
-      "title": "BOPLA: alice reads bob's User via node path `node:User`",
+      "id": "87b7ca770a08",
+      "title": "BOLA: alice reads bob's User via node path `node:User`",
       "severity": "HIGH",
       "confidence": "high",
-      "cvss_score": 7.1,
-      "category": "bopla",
-      "owasp": "API3:2023 \u2014 Broken Object Property Level Authorization",
-      "outcome": "LEAK_FIELD",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
       "attacker": "alice",
       "victim": "bob",
       "id_type": "User",
@@ -259,7 +261,7 @@
         "email",
         "role"
       ],
-      "description": "Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `node:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.",
+      "description": "Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `node:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
       "evidence": [
         {
           "phase": "attacker-cross",
@@ -314,14 +316,14 @@
       "remediation": "Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path."
     },
     {
-      "id": "acee352165f3",
-      "title": "BOPLA: alice reads bob's User via nodes path `nodes:User`",
+      "id": "c7ab800a7a78",
+      "title": "BOLA: alice reads bob's User via nodes path `nodes:User`",
       "severity": "HIGH",
       "confidence": "high",
-      "cvss_score": 7.1,
-      "category": "bopla",
-      "owasp": "API3:2023 \u2014 Broken Object Property Level Authorization",
-      "outcome": "LEAK_FIELD",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
       "attacker": "alice",
       "victim": "bob",
       "id_type": "User",
@@ -338,7 +340,7 @@
         "email",
         "role"
       ],
-      "description": "Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `nodes:User`. Outcome=LEAK_FIELD. Sensitive fields: email, role. Notes: sensitive fields via alternate path while direct denied.",
+      "description": "Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `nodes:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
       "evidence": [
         {
           "phase": "attacker-cross",

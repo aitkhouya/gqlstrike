@@ -61,6 +61,7 @@ class Identity(TypedDict, total=False):
     name: str
     headers: dict[str, str]
     anonymous: bool
+    readonly: bool
 
 
 class AuthzPhaseEvidence(TypedDict, total=False):

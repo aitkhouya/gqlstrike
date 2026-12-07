@@ -246,6 +246,8 @@ async def run_authz(
     max_depth: int = 3,
     sensitive_fields: list[str] | None = None,
     seed_ids: list[ObjectRef] | None = None,
+    allow_writes: bool = False,
+    allowed_mutations: list[str] | None = None,
     proxy: str | None = None,
     delay_s: float = 0.0,
     timeout: float = 60.0,
@@ -333,6 +335,17 @@ async def run_authz(
             owned[ident["name"]] = refs
             await _maybe_progress(progress_cb, f"  {ident['name']}: {len(refs)} object refs")
 
+        def _me_user_id(refs: list[ObjectRef]) -> str | None:
+            for r in refs:
+                if r.type_name != "User":
+                    continue
+                sp = r.source_path or ""
+                if sp.endswith(".me.id") or sp == "data.me.id" or ".me.id" in sp:
+                    return r.raw_id
+            return None
+
+        me_ids = {name: _me_user_id(refs) for name, refs in owned.items()}
+
         type_names = sorted(
             {
                 r.type_name
@@ -352,6 +365,9 @@ async def run_authz(
             for attacker in identities:
                 aname = attacker["name"]
                 if aname == vname:
+                    continue
+                # Same human behind two tokens (e.g. alice + alice-ro): not cross-account
+                if me_ids.get(aname) and me_ids.get(aname) == me_ids.get(vname):
                     continue
                 arefs = owned.get(aname, [])
                 a_by_type = refs_by_type(arefs)
@@ -505,6 +521,8 @@ async def run_authz(
             for victim in identities:
                 vname = victim["name"]
                 if aname == vname:
+                    continue
+                if me_ids.get(aname) and me_ids.get(aname) == me_ids.get(vname):
                     continue
                 for p in nested_parent_paths:
                     root_t = _root_id_type(p)
@@ -686,6 +704,27 @@ async def run_authz(
                             }
                         )
 
+        if allow_writes:
+            from gqlstrike.core.authz_writes import run_write_checks
+
+            await _maybe_progress(progress_cb, "Opt-in write checks…")
+
+            async def _send_for_writes(*, identity, query, variables):
+                return await _send(client, identity, query, variables)
+
+            wreport = await run_write_checks(
+                url=url,
+                identities=identities,
+                model=model,
+                allowed_mutations=list(allowed_mutations or []),
+                owned=owned,
+                send=_send_for_writes,
+                sensitive_fields=sensitive_fields,
+                progress_cb=progress_cb,
+            )
+            findings.extend(wreport.findings)
+            coverage.extend(wreport.coverage)
+
     return AuthzReport(
         findings=findings,
         coverage=coverage,
@@ -698,6 +737,8 @@ async def run_authz(
             "schema_source": model.source,
             "has_node": model.has_node,
             "max_depth": max_depth,
+            "allow_writes": allow_writes,
+            "allowed_mutations": list(allowed_mutations or []),
         },
     )
 
