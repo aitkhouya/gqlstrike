@@ -327,6 +327,12 @@ def scan(
     help="Comma-separated extra sensitive field names (email, iban, …).",
 )
 @click.option(
+    "--seed-ids",
+    multiple=True,
+    default=(),
+    help='Seed object ids for nested paths: Type=id (repeatable). Example: --seed-ids Organization=10',
+)
+@click.option(
     "--output",
     type=click.Path(path_type=Path),
     default=None,
@@ -368,6 +374,7 @@ def authz(
     schema: Path | None,
     max_depth: int,
     sensitive_fields: str | None,
+    seed_ids: tuple[str, ...],
     output: Path | None,
     json_out: Path | None,
     sarif_out: Path | None,
@@ -436,6 +443,9 @@ def authz(
         async def on_progress(msg: str) -> None:
             logging.info("%s", msg)
 
+        from gqlstrike.core.id_harvest import parse_seed_ids
+
+        seeds = parse_seed_ids(list(seed_ids)) if seed_ids else None
         return await run_authz(
             url,
             idents,
@@ -445,6 +455,7 @@ def authz(
             include_anonymous=anon,
             max_depth=max_depth,
             sensitive_fields=sens,
+            seed_ids=seeds,
             proxy=proxy,
             delay_s=delay,
             progress_cb=on_progress,

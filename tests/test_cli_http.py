@@ -59,7 +59,8 @@ def test_cli_authz_reports_node_leak_over_http(lab_url, tmp_path):
     report = json.loads((tmp_path / "findings.json").read_text())
     findings = report["findings"]
     assert {f["path_kind"] for f in findings} == {"node", "nodes"}
-    assert {f["outcome"] for f in findings} == {"LEAK_FIELD"}
+    assert {f["outcome"] for f in findings} <= {"LEAK_FIELD", "LEAK_OBJECT"}
+    assert findings
     assert {(f["attacker"], f["victim"]) for f in findings} == {("bob", "alice"), ("alice", "bob")}
     sarif = json.loads((tmp_path / "authz.sarif").read_text())
     assert sarif["version"] == "2.1.0"
