@@ -11,7 +11,7 @@ from gqlstrike.core.schema_model import load_schema_file
 
 
 def test_privileged_input_only_declared_fields():
-    sdl = Path("/workspace/projets/gql-invoice-lab/results/schema.graphql")
+    sdl = Path(__file__).parent / "fixtures" / "invoice_lab.graphql"
     model = load_schema_file(sdl)
     muts = model.types["Mutation"].fields
     priv = privileged_input_fields(model, muts["updateProfile"])
@@ -47,7 +47,7 @@ async def test_write_checks_against_invoice_lab_http():
             "readonly": True,
         },
     ]
-    schema = Path("/workspace/projets/gql-invoice-lab/results/schema.graphql")
+    schema = Path(__file__).parent / "fixtures" / "invoice_lab.graphql"
 
     # vuln: should find mass assignment + BFLA
     report = await run_authz(

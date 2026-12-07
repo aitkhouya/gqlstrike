@@ -46,7 +46,7 @@ def test_me_selection_includes_organization_parent():
     from gqlstrike.core.authz import _me_selection_with_parents
     from gqlstrike.core.schema_model import load_schema_file
 
-    sdl = Path("/workspace/projets/gql-invoice-lab/results/schema.graphql")
+    sdl = Path(__file__).parent / "fixtures" / "invoice_lab.graphql"
     if not sdl.exists():
         return
     model = load_schema_file(sdl)
