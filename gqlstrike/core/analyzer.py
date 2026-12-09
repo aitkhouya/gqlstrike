@@ -29,6 +29,7 @@ _CATEGORY_CVSS: dict[str, tuple[float, float]] = {
     "injection": (8.6, 0.9),
     "rate_limit": (4.0, 0.4),
     "graphql_misconfiguration": (5.0, 0.5),
+    "field_suggestions": (3.1, 0.2),
 }
 
 
@@ -105,6 +106,22 @@ def compare_responses(
     }
 
 
+def has_data(body: Any) -> bool:
+    """True when a GraphQL response carries at least one non-null value under `data`."""
+    if not isinstance(body, dict):
+        return False
+    data = body.get("data")
+    return isinstance(data, dict) and any(v is not None for v in data.values())
+
+
+def operation_succeeded(body: Any) -> bool:
+    """True when a GraphQL response has non-null data and no `errors`."""
+    if not isinstance(body, dict):
+        return False
+    errs = body.get("errors")
+    return has_data(body) and not (isinstance(errs, list) and errs)
+
+
 def analyze_graphql_errors(errors: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """Flag verbose GraphQL errors that may leak implementation details."""
     findings: list[dict[str, Any]] = []
@@ -176,6 +193,47 @@ def analyze_introspection_exposed(enabled: bool) -> list[Finding]:
             evidence="Introspection query produced schema types/fields in the response",
             remediation="Disable introspection in production or gate behind auth; use persisted queries.",
             modifiers={"verbose_error": False},
+            owasp="API8:2023 — Security Misconfiguration",
+        )
+    ]
+
+
+def analyze_suggestions_enabled(
+    *,
+    introspection_enabled: bool,
+    method: str | None,
+    suggested_fields: list[str] | None,
+) -> list[Finding]:
+    """
+    Report when introspection is disabled but the server still returns
+    "Did you mean …" field suggestions (schema can be rebuilt by typos).
+    """
+    if introspection_enabled:
+        return []
+    fields = [f for f in (suggested_fields or []) if isinstance(f, str) and f]
+    if not fields:
+        return []
+    if method not in {None, "suggestion_enumeration", "partial", "unknown"}:
+        # Full introspection already covers schema exposure.
+        return []
+    sample = ", ".join(fields[:12])
+    more = f" (+{len(fields) - 12} more)" if len(fields) > 12 else ""
+    return [
+        build_finding(
+            title="Introspection disabled but field suggestions enabled",
+            category="field_suggestions",
+            description=(
+                "The GraphQL endpoint refuses introspection, yet validation errors "
+                "include 'Did you mean …' hints. An attacker can rebuild large parts "
+                "of the schema by probing typos."
+            ),
+            evidence=f"method={method}; suggested_fields={sample}{more}",
+            remediation=(
+                "Disable field suggestions in production (GraphQL.js "
+                "NoSchemaIntrospectionCustomRule alone is not enough; strip or "
+                "disable didYouMean / suggestion middleware)."
+            ),
+            modifiers={"verbose_error": True},
             owasp="API8:2023 — Security Misconfiguration",
         )
     ]

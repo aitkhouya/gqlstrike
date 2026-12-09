@@ -1,0 +1,11 @@
+name: gqlstrike-lab
+
+services:
+  dvga:
+    image: dolevf/dvga:latest
+    container_name: gqlstrike-dvga
+    environment:
+      WEB_HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:5013:5013"
+    restart: "no"

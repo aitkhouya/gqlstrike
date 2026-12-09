@@ -1,0 +1,398 @@
+{
+  "generated_at": "2026-12-07T11:39:34.563566+00:00",
+  "tool": "GQLStrike",
+  "mode": "authz",
+  "version": "0.2.0",
+  "metadata": {
+    "url": "http://127.0.0.1:4000/graphql",
+    "path_count": 8,
+    "testable_path_count": 7,
+    "schema_source": "introspection",
+    "has_node": true,
+    "max_depth": 3,
+    "allow_writes": false,
+    "allowed_mutations": []
+  },
+  "identities": [
+    "alice",
+    "bob"
+  ],
+  "paths": [
+    {
+      "path_id": "node:User",
+      "kind": "node",
+      "target_type": "User",
+      "root_field": "node"
+    },
+    {
+      "path_id": "node:Organization",
+      "kind": "node",
+      "target_type": "Organization",
+      "root_field": "node"
+    },
+    {
+      "path_id": "nodes:User",
+      "kind": "nodes",
+      "target_type": "User",
+      "root_field": "nodes"
+    },
+    {
+      "path_id": "nodes:Organization",
+      "kind": "nodes",
+      "target_type": "Organization",
+      "root_field": "nodes"
+    },
+    {
+      "path_id": "direct:user:User",
+      "kind": "direct",
+      "target_type": "User",
+      "root_field": "user"
+    },
+    {
+      "path_id": "direct:organization:Organization",
+      "kind": "direct",
+      "target_type": "Organization",
+      "root_field": "organization"
+    },
+    {
+      "path_id": "list:users:User",
+      "kind": "list",
+      "target_type": "User",
+      "root_field": "users"
+    },
+    {
+      "path_id": "nested:organization/members/User",
+      "kind": "nested",
+      "target_type": "User",
+      "root_field": "organization"
+    }
+  ],
+  "coverage": [
+    {
+      "reason": "paths",
+      "detail": "No cross-testable paths for type Org"
+    },
+    {
+      "reason": "paths",
+      "detail": "No cross-testable paths for type Org"
+    }
+  ],
+  "findings": [
+    {
+      "id": "e9e9e943f5e0",
+      "title": "BOLA: bob reads alice's User via node path `node:User`",
+      "severity": "HIGH",
+      "confidence": "high",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
+      "attacker": "bob",
+      "victim": "alice",
+      "id_type": "User",
+      "object_id": "1",
+      "path_id": "node:User",
+      "path_kind": "node",
+      "leaked_fields": [
+        "email",
+        "id",
+        "orgId",
+        "role"
+      ],
+      "leaked_sensitive_fields": [
+        "email",
+        "role"
+      ],
+      "description": "Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `node:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
+      "evidence": [
+        {
+          "phase": "attacker-cross",
+          "identity": "bob",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "2",
+            "id_0": "VXNlcjox",
+            "id_1": "VXNlcjox",
+            "id_2": "1"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"control\": {\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p0_node_User\": {\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p1_nodes_User\": [{\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}], \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"2\\\",\\\"id_0\\\":\\\"VXNlcjox\\\",\\\"id_1\\\":\\\"VXNlcjox\\\",\\\"id_2\\\":\\\"1\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"2\",\n    \"id_0\": \"VXNlcjox\",\n    \"id_1\": \"VXNlcjox\",\n    \"id_2\": \"1\"\n  }\n}"
+        },
+        {
+          "phase": "victim-baseline",
+          "identity": "alice",
+          "query": "query AuthzProbe($id_0: ID!) {\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n}",
+          "variables": {
+            "id_0": "VXNlcjox"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"p0_node_User\": {\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}}}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_0: ID!) {\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n}\\\",\\\"variables\\\":{\\\"id_0\\\":\\\"VXNlcjox\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 179\n\n{\n  \"query\": \"query AuthzProbe($id_0: ID!) {\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n}\",\n  \"variables\": {\n    \"id_0\": \"VXNlcjox\"\n  }\n}"
+        },
+        {
+          "phase": "anonymous",
+          "identity": "anon",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "2",
+            "id_0": "VXNlcjox",
+            "id_1": "VXNlcjox",
+            "id_2": "1"
+          },
+          "status": 200,
+          "request_headers": {},
+          "response_body": "{\"data\": {\"control\": null, \"p0_node_User\": null, \"p1_nodes_User\": null, \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"control\"]}, {\"message\": \"Forbidden\", \"path\": [\"p0_node_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p1_nodes_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"2\\\",\\\"id_0\\\":\\\"VXNlcjox\\\",\\\"id_1\\\":\\\"VXNlcjox\\\",\\\"id_2\\\":\\\"1\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"2\",\n    \"id_0\": \"VXNlcjox\",\n    \"id_1\": \"VXNlcjox\",\n    \"id_2\": \"1\"\n  }\n}"
+        }
+      ],
+      "remediation": "Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path."
+    },
+    {
+      "id": "b3c9fe40ea61",
+      "title": "BOLA: bob reads alice's User via nodes path `nodes:User`",
+      "severity": "HIGH",
+      "confidence": "high",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
+      "attacker": "bob",
+      "victim": "alice",
+      "id_type": "User",
+      "object_id": "1",
+      "path_id": "nodes:User",
+      "path_kind": "nodes",
+      "leaked_fields": [
+        "email",
+        "id",
+        "orgId",
+        "role"
+      ],
+      "leaked_sensitive_fields": [
+        "email",
+        "role"
+      ],
+      "description": "Identity `bob` obtained data belonging to `alice` (id=1, type=User) through path `nodes:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
+      "evidence": [
+        {
+          "phase": "attacker-cross",
+          "identity": "bob",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "2",
+            "id_0": "VXNlcjox",
+            "id_1": "VXNlcjox",
+            "id_2": "1"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"control\": {\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p0_node_User\": {\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p1_nodes_User\": [{\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}], \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"2\\\",\\\"id_0\\\":\\\"VXNlcjox\\\",\\\"id_1\\\":\\\"VXNlcjox\\\",\\\"id_2\\\":\\\"1\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"2\",\n    \"id_0\": \"VXNlcjox\",\n    \"id_1\": \"VXNlcjox\",\n    \"id_2\": \"1\"\n  }\n}"
+        },
+        {
+          "phase": "victim-baseline",
+          "identity": "alice",
+          "query": "query AuthzProbe($id_0: ID!) {\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n}",
+          "variables": {
+            "id_0": "VXNlcjox"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"p0_node_User\": {\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}}}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_0: ID!) {\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n}\\\",\\\"variables\\\":{\\\"id_0\\\":\\\"VXNlcjox\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 179\n\n{\n  \"query\": \"query AuthzProbe($id_0: ID!) {\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n}\",\n  \"variables\": {\n    \"id_0\": \"VXNlcjox\"\n  }\n}"
+        },
+        {
+          "phase": "anonymous",
+          "identity": "anon",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "2",
+            "id_0": "VXNlcjox",
+            "id_1": "VXNlcjox",
+            "id_2": "1"
+          },
+          "status": 200,
+          "request_headers": {},
+          "response_body": "{\"data\": {\"control\": null, \"p0_node_User\": null, \"p1_nodes_User\": null, \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"control\"]}, {\"message\": \"Forbidden\", \"path\": [\"p0_node_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p1_nodes_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"2\\\",\\\"id_0\\\":\\\"VXNlcjox\\\",\\\"id_1\\\":\\\"VXNlcjox\\\",\\\"id_2\\\":\\\"1\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"2\",\n    \"id_0\": \"VXNlcjox\",\n    \"id_1\": \"VXNlcjox\",\n    \"id_2\": \"1\"\n  }\n}"
+        }
+      ],
+      "remediation": "Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path."
+    },
+    {
+      "id": "87b7ca770a08",
+      "title": "BOLA: alice reads bob's User via node path `node:User`",
+      "severity": "HIGH",
+      "confidence": "high",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
+      "attacker": "alice",
+      "victim": "bob",
+      "id_type": "User",
+      "object_id": "2",
+      "path_id": "node:User",
+      "path_kind": "node",
+      "leaked_fields": [
+        "email",
+        "id",
+        "orgId",
+        "role"
+      ],
+      "leaked_sensitive_fields": [
+        "email",
+        "role"
+      ],
+      "description": "Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `node:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
+      "evidence": [
+        {
+          "phase": "attacker-cross",
+          "identity": "alice",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "1",
+            "id_0": "VXNlcjoy",
+            "id_1": "VXNlcjoy",
+            "id_2": "2"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"control\": {\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p0_node_User\": {\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p1_nodes_User\": [{\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}], \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"1\\\",\\\"id_0\\\":\\\"VXNlcjoy\\\",\\\"id_1\\\":\\\"VXNlcjoy\\\",\\\"id_2\\\":\\\"2\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"1\",\n    \"id_0\": \"VXNlcjoy\",\n    \"id_1\": \"VXNlcjoy\",\n    \"id_2\": \"2\"\n  }\n}"
+        },
+        {
+          "phase": "victim-baseline",
+          "identity": "bob",
+          "query": "query AuthzProbe($id_0: ID!) {\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n}",
+          "variables": {
+            "id_0": "VXNlcjoy"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"p0_node_User\": {\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}}}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_0: ID!) {\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n}\\\",\\\"variables\\\":{\\\"id_0\\\":\\\"VXNlcjoy\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 179\n\n{\n  \"query\": \"query AuthzProbe($id_0: ID!) {\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n}\",\n  \"variables\": {\n    \"id_0\": \"VXNlcjoy\"\n  }\n}"
+        },
+        {
+          "phase": "anonymous",
+          "identity": "anon",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "1",
+            "id_0": "VXNlcjoy",
+            "id_1": "VXNlcjoy",
+            "id_2": "2"
+          },
+          "status": 200,
+          "request_headers": {},
+          "response_body": "{\"data\": {\"control\": null, \"p0_node_User\": null, \"p1_nodes_User\": null, \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"control\"]}, {\"message\": \"Forbidden\", \"path\": [\"p0_node_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p1_nodes_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"1\\\",\\\"id_0\\\":\\\"VXNlcjoy\\\",\\\"id_1\\\":\\\"VXNlcjoy\\\",\\\"id_2\\\":\\\"2\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"1\",\n    \"id_0\": \"VXNlcjoy\",\n    \"id_1\": \"VXNlcjoy\",\n    \"id_2\": \"2\"\n  }\n}"
+        }
+      ],
+      "remediation": "Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path."
+    },
+    {
+      "id": "c7ab800a7a78",
+      "title": "BOLA: alice reads bob's User via nodes path `nodes:User`",
+      "severity": "HIGH",
+      "confidence": "high",
+      "cvss_score": 8.1,
+      "category": "bola",
+      "owasp": "API1:2023 \u2014 Broken Object Level Authorization",
+      "outcome": "LEAK_OBJECT",
+      "attacker": "alice",
+      "victim": "bob",
+      "id_type": "User",
+      "object_id": "2",
+      "path_id": "nodes:User",
+      "path_kind": "nodes",
+      "leaked_fields": [
+        "email",
+        "id",
+        "orgId",
+        "role"
+      ],
+      "leaked_sensitive_fields": [
+        "email",
+        "role"
+      ],
+      "description": "Identity `alice` obtained data belonging to `bob` (id=2, type=User) through path `nodes:User`. Outcome=LEAK_OBJECT. Sensitive fields: email, role. Notes: attacker-visible sensitive values match owner baseline.",
+      "evidence": [
+        {
+          "phase": "attacker-cross",
+          "identity": "alice",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "1",
+            "id_0": "VXNlcjoy",
+            "id_1": "VXNlcjoy",
+            "id_2": "2"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"control\": {\"id\": \"1\", \"__typename\": \"User\", \"email\": \"alice@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p0_node_User\": {\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}, \"p1_nodes_User\": [{\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}], \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"1\\\",\\\"id_0\\\":\\\"VXNlcjoy\\\",\\\"id_1\\\":\\\"VXNlcjoy\\\",\\\"id_2\\\":\\\"2\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"1\",\n    \"id_0\": \"VXNlcjoy\",\n    \"id_1\": \"VXNlcjoy\",\n    \"id_2\": \"2\"\n  }\n}"
+        },
+        {
+          "phase": "victim-baseline",
+          "identity": "bob",
+          "query": "query AuthzProbe($id_0: ID!) {\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n}",
+          "variables": {
+            "id_0": "VXNlcjoy"
+          },
+          "status": 200,
+          "request_headers": {
+            "Authorization": "Bearer toke\u2026[REDACTED]"
+          },
+          "response_body": "{\"data\": {\"p0_node_User\": {\"id\": \"2\", \"__typename\": \"User\", \"email\": \"bob@example.com\", \"role\": \"user\", \"orgId\": \"10\"}}}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Authorization: Bearer toke\\u2026[REDACTED]\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_0: ID!) {\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n}\\\",\\\"variables\\\":{\\\"id_0\\\":\\\"VXNlcjoy\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nAuthorization: Bearer toke\u2026[REDACTED]\nContent-Length: 179\n\n{\n  \"query\": \"query AuthzProbe($id_0: ID!) {\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n}\",\n  \"variables\": {\n    \"id_0\": \"VXNlcjoy\"\n  }\n}"
+        },
+        {
+          "phase": "anonymous",
+          "identity": "anon",
+          "query": "query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\n  control: user(id: $id_control) { id __typename email role orgId }\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\n}",
+          "variables": {
+            "id_control": "1",
+            "id_0": "VXNlcjoy",
+            "id_1": "VXNlcjoy",
+            "id_2": "2"
+          },
+          "status": 200,
+          "request_headers": {},
+          "response_body": "{\"data\": {\"control\": null, \"p0_node_User\": null, \"p1_nodes_User\": null, \"p2_direct_User\": null}, \"errors\": [{\"message\": \"Forbidden\", \"path\": [\"control\"]}, {\"message\": \"Forbidden\", \"path\": [\"p0_node_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p1_nodes_User\"]}, {\"message\": \"Forbidden\", \"path\": [\"p2_direct_User\"]}]}",
+          "curl": "curl -sS -X POST \"http://127.0.0.1:4000/graphql\" -H \"Content-Type: application/json\" -d \"{\\\"query\\\":\\\"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\\\n  control: user(id: $id_control) { id __typename email role orgId }\\\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\\\n}\\\",\\\"variables\\\":{\\\"id_control\\\":\\\"1\\\",\\\"id_0\\\":\\\"VXNlcjoy\\\",\\\"id_1\\\":\\\"VXNlcjoy\\\",\\\"id_2\\\":\\\"2\\\"}}\"",
+          "raw_http": "POST /graphql HTTP/1.1\nHost: 127.0.0.1:4000\nContent-Type: application/json\nContent-Length: 513\n\n{\n  \"query\": \"query AuthzProbe($id_control: ID!, $id_0: ID!, $id_1: ID!, $id_2: ID!) {\\n  control: user(id: $id_control) { id __typename email role orgId }\\n  p0_node_User: node(id: $id_0) { ... on User { id __typename email role orgId } }\\n  p1_nodes_User: nodes(ids: [$id_1]) { ... on User { id __typename email role orgId } }\\n  p2_direct_User: user(id: $id_2) { id __typename email role orgId }\\n}\",\n  \"variables\": {\n    \"id_control\": \"1\",\n    \"id_0\": \"VXNlcjoy\",\n    \"id_1\": \"VXNlcjoy\",\n    \"id_2\": \"2\"\n  }\n}"
+        }
+      ],
+      "remediation": "Enforce authorization in the business logic layer for every resolver that returns this type, including Relay node/nodes and nested fields. Do not rely on a single named query path."
+    }
+  ]
+}

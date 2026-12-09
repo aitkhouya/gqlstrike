@@ -139,3 +139,60 @@ def refs_by_type(refs: list[ObjectRef]) -> dict[str, list[ObjectRef]]:
         key = r.type_name or "_unknown"
         out.setdefault(key, []).append(r)
     return out
+
+
+def parse_seed_ids(specs: list[str] | tuple[str, ...] | None) -> list[ObjectRef]:
+    """Parse ``Type=id`` / ``Type:id`` seed strings into ObjectRefs.
+
+    Examples: ``Organization=10``, ``Invoice:101``, ``User=SW52b2ljZToxMDE=``.
+    Global (base64) ids are decoded when possible.
+    """
+    out: list[ObjectRef] = []
+    if not specs:
+        return out
+    for raw in specs:
+        if not raw or not isinstance(raw, str):
+            continue
+        text = raw.strip()
+        if "=" in text:
+            type_name, _, rid = text.partition("=")
+        elif ":" in text and not _looks_base64(text):
+            type_name, _, rid = text.partition(":")
+        else:
+            # bare global id
+            decoded = decode_global_id(text)
+            if not decoded:
+                continue
+            out.append(
+                ObjectRef(
+                    type_name=decoded[0],
+                    raw_id=decoded[1],
+                    global_id=text if _looks_base64(text) else encode_global_id(*decoded),
+                    source_path="seed",
+                )
+            )
+            continue
+        type_name = type_name.strip()
+        rid = rid.strip()
+        if not type_name or not rid:
+            continue
+        decoded = decode_global_id(rid)
+        if decoded:
+            out.append(
+                ObjectRef(
+                    type_name=decoded[0] or type_name,
+                    raw_id=decoded[1],
+                    global_id=rid if _looks_base64(rid) else encode_global_id(decoded[0], decoded[1]),
+                    source_path="seed",
+                )
+            )
+        else:
+            out.append(
+                ObjectRef(
+                    type_name=type_name,
+                    raw_id=rid,
+                    global_id=encode_global_id(type_name, rid),
+                    source_path="seed",
+                )
+            )
+    return out

@@ -13,7 +13,7 @@ from typing import Any, Callable, Awaitable
 import httpx
 
 from gqlstrike.core.authz_classify import AliasVerdict, ProbeVerdict, classify_probe_response
-from gqlstrike.core.id_harvest import ObjectRef, harvest_ids, refs_by_type
+from gqlstrike.core.id_harvest import ObjectRef, decode_global_id, harvest_ids, parse_seed_ids, refs_by_type
 from gqlstrike.core.identity import (
     build_curl,
     build_raw_http,
@@ -163,6 +163,35 @@ def load_model(
     raise ValueError("Provide introspection_schema or schema_path")
 
 
+def _me_selection_with_parents(model: SchemaModel) -> str:
+    """Build a ``me`` selection that also pulls parent object ids (e.g. organization)."""
+    if "me" not in model.query_fields():
+        return ""
+    me_t = model.query_fields()["me"].type_name
+    me_fields = model.type_fields(me_t)
+    parts: list[str] = ["__typename", "id"]
+    for n, f in me_fields.items():
+        if n == "id":
+            continue
+        if f.kind in {"SCALAR", "ENUM"} and not f.is_list and not f.args:
+            parts.append(n)
+        elif f.kind in {"OBJECT", "INTERFACE"} and not f.args and not f.is_list:
+            # Parent object: pull id + __typename so nested paths get a seed id
+            child_leaves = ["__typename", "id"]
+            child_fields = model.type_fields(f.type_name)
+            for cn, cf in child_fields.items():
+                if cn in {"id", "__typename"}:
+                    continue
+                if cf.kind in {"SCALAR", "ENUM"} and not cf.is_list and not cf.args:
+                    child_leaves.append(cn)
+                if len(child_leaves) >= 6:
+                    break
+            parts.append(f"{n} {{ {' '.join(child_leaves)} }}")
+        if len(parts) >= 14:
+            break
+    return " ".join(parts)
+
+
 async def harvest_identity_objects(
     client: httpx.AsyncClient,
     url: str,
@@ -172,13 +201,10 @@ async def harvest_identity_objects(
     *,
     common_headers: dict[str, str] | None = None,
 ) -> list[ObjectRef]:
-    """Run me + list/direct harvest queries under one identity."""
+    """Run me (+ nested parents) + list/direct harvest queries under one identity."""
     refs: list[ObjectRef] = []
     if "me" in model.query_fields():
-        q = "query { me { __typename id } }"
-        me_fields = model.type_fields(model.query_fields()["me"].type_name)
-        extras = [n for n, f in me_fields.items() if f.kind in {"SCALAR", "ENUM"} and n != "id"][:6]
-        sel = " ".join(["__typename", "id"] + extras)
+        sel = _me_selection_with_parents(model)
         q = f"query {{ me {{ {sel} }} }}"
         status, data, text, _hdrs = await post_as_identity(
             client, url, identity, q, common_headers=common_headers
@@ -219,6 +245,9 @@ async def run_authz(
     anonymous: Identity | None = None,
     max_depth: int = 3,
     sensitive_fields: list[str] | None = None,
+    seed_ids: list[ObjectRef] | None = None,
+    allow_writes: bool = False,
+    allowed_mutations: list[str] | None = None,
     proxy: str | None = None,
     delay_s: float = 0.0,
     timeout: float = 60.0,
@@ -281,6 +310,16 @@ async def run_authz(
                     client, url, ident, model, all_paths, common_headers=common_headers
                 )
             refs = _enrich_refs_with_schema(refs, model)
+            if seed_ids:
+                for seed in seed_ids:
+                    refs.append(
+                        ObjectRef(
+                            type_name=seed.type_name,
+                            raw_id=seed.raw_id,
+                            global_id=seed.global_id,
+                            source_path=f"seed:{seed.source_path or 'cli'}",
+                        )
+                    )
             promoted: list[ObjectRef] = []
             for r in refs:
                 if r.source_path.endswith(".orgId") or r.source_path.endswith(".organizationId"):
@@ -295,6 +334,17 @@ async def run_authz(
             refs = refs + promoted
             owned[ident["name"]] = refs
             await _maybe_progress(progress_cb, f"  {ident['name']}: {len(refs)} object refs")
+
+        def _me_user_id(refs: list[ObjectRef]) -> str | None:
+            for r in refs:
+                if r.type_name != "User":
+                    continue
+                sp = r.source_path or ""
+                if sp.endswith(".me.id") or sp == "data.me.id" or ".me.id" in sp:
+                    return r.raw_id
+            return None
+
+        me_ids = {name: _me_user_id(refs) for name, refs in owned.items()}
 
         type_names = sorted(
             {
@@ -315,6 +365,9 @@ async def run_authz(
             for attacker in identities:
                 aname = attacker["name"]
                 if aname == vname:
+                    continue
+                # Same human behind two tokens (e.g. alice + alice-ro): not cross-account
+                if me_ids.get(aname) and me_ids.get(aname) == me_ids.get(vname):
                     continue
                 arefs = owned.get(aname, [])
                 a_by_type = refs_by_type(arefs)
@@ -469,6 +522,8 @@ async def run_authz(
                 vname = victim["name"]
                 if aname == vname:
                     continue
+                if me_ids.get(aname) and me_ids.get(aname) == me_ids.get(vname):
+                    continue
                 for p in nested_parent_paths:
                     root_t = _root_id_type(p)
                     assert root_t
@@ -550,13 +605,37 @@ async def run_authz(
                     ]
                     if not victim_objs:
                         victim_objs = [r for r in owned.get(vname, []) if r.type_name == p.target_type]
-                    victim_ids = {r.raw_id for r in victim_objs}
-                    attacker_ids = {
-                        r.raw_id
+                    def _id_keys(refs: list) -> set[str]:
+                        keys: set[str] = set()
+                        for r in refs:
+                            keys.add(str(r.raw_id))
+                            if r.global_id:
+                                keys.add(str(r.global_id))
+                            if r.type_name:
+                                from gqlstrike.core.id_harvest import encode_global_id as _eg
+
+                                keys.add(_eg(r.type_name, r.raw_id))
+                        return keys
+
+                    victim_ids = _id_keys(victim_objs)
+                    attacker_me = [
+                        r
                         for r in owned.get(aname, [])
                         if r.type_name == p.target_type and _from_me(r)
-                    }
+                    ]
+                    attacker_ids = _id_keys(attacker_me)
                     sens = sensitive_field_names(sensitive_fields)
+
+                    def _norm_id(oid: object) -> set[str]:
+                        if oid is None:
+                            return set()
+                        s_oid = str(oid)
+                        keys = {s_oid}
+                        decoded = decode_global_id(s_oid)
+                        if decoded:
+                            keys.add(decoded[1])
+                            keys.add(s_oid)
+                        return keys
 
                     def _walk_objects(node: object, acc: list) -> None:
                         if isinstance(node, dict):
@@ -574,10 +653,10 @@ async def run_authz(
                     for obj in objs:
                         if not isinstance(obj, dict):
                             continue
-                        oid = obj.get("id")
-                        if oid is None or str(oid) not in victim_ids:
+                        oid_keys = _norm_id(obj.get("id"))
+                        if not oid_keys or oid_keys.isdisjoint(victim_ids):
                             continue
-                        if str(oid) in attacker_ids:
+                        if oid_keys & attacker_ids:
                             continue
                         for k, v in obj.items():
                             if k == "id" or v in (None, "", [], {}):
@@ -625,6 +704,27 @@ async def run_authz(
                             }
                         )
 
+        if allow_writes:
+            from gqlstrike.core.authz_writes import run_write_checks
+
+            await _maybe_progress(progress_cb, "Opt-in write checks…")
+
+            async def _send_for_writes(*, identity, query, variables):
+                return await _send(client, identity, query, variables)
+
+            wreport = await run_write_checks(
+                url=url,
+                identities=identities,
+                model=model,
+                allowed_mutations=list(allowed_mutations or []),
+                owned=owned,
+                send=_send_for_writes,
+                sensitive_fields=sensitive_fields,
+                progress_cb=progress_cb,
+            )
+            findings.extend(wreport.findings)
+            coverage.extend(wreport.coverage)
+
     return AuthzReport(
         findings=findings,
         coverage=coverage,
@@ -637,6 +737,8 @@ async def run_authz(
             "schema_source": model.source,
             "has_node": model.has_node,
             "max_depth": max_depth,
+            "allow_writes": allow_writes,
+            "allowed_mutations": list(allowed_mutations or []),
         },
     )
 
@@ -649,10 +751,7 @@ async def _harvest_via_transport(
 ) -> list[ObjectRef]:
     refs: list[ObjectRef] = []
     if "me" in model.query_fields():
-        me_t = model.query_fields()["me"].type_name
-        me_fields = model.type_fields(me_t)
-        extras = [n for n, f in me_fields.items() if f.kind in {"SCALAR", "ENUM"} and n != "id"][:6]
-        sel = " ".join(["__typename", "id"] + extras)
+        sel = _me_selection_with_parents(model)
         q = f"query {{ me {{ {sel} }} }}"
         _s, data, _t, _h = await transport(identity=identity, query=q, variables={})
         if isinstance(data, dict) and isinstance(data.get("data"), dict):

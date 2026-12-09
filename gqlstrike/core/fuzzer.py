@@ -10,7 +10,13 @@ from typing import Any, Callable, Coroutine
 
 import httpx
 
-from gqlstrike.core.analyzer import analyze_graphql_errors, build_finding, compare_responses
+from gqlstrike.core.analyzer import (
+    analyze_graphql_errors,
+    build_finding,
+    compare_responses,
+    has_data,
+    operation_succeeded,
+)
 from gqlstrike.types import Finding
 
 DEFAULT_IDOR_VALUES: list[Any] = [1, 2, 0, -1, None, "admin"]
@@ -91,34 +97,42 @@ def build_idor_mutations(
     return out
 
 
+def _named_type(t: Any) -> tuple[str | None, str | None]:
+    while isinstance(t, dict) and t.get("ofType"):
+        t = t["ofType"]
+    if isinstance(t, dict):
+        return t.get("name"), t.get("kind")
+    return None, None
+
+
 def build_mass_assignment_probes(
     mutation_fields: list[dict[str, Any]],
     extra_field: str = "isAdmin",
 ) -> list[tuple[str, str, dict[str, Any]]]:
-    """Inject unlikely input fields to detect mass-assignment style acceptance."""
+    """Add an undeclared property to every input-object argument of a mutation."""
     out: list[tuple[str, str, dict[str, Any]]] = []
     for field in mutation_fields:
         fname = str(field.get("name", "unknown"))
         args = field.get("args")
-        if not isinstance(args, list) or not args:
+        if not isinstance(args, list):
             continue
-        first = args[0]
-        if not isinstance(first, dict):
-            continue
-        arg_name = first.get("name")
-        if not isinstance(arg_name, str):
-            continue
-        q = (
-            f'mutation {{ {fname}({arg_name}: {{ {extra_field}: true }}) '
-            f"{{ __typename }} }}"
-        )
-        out.append(
-            (
-                f"mass_assign_{fname}",
-                q,
-                {"field": fname, "injected": extra_field},
+        for arg in args:
+            if not isinstance(arg, dict) or not isinstance(arg.get("name"), str):
+                continue
+            _, kind = _named_type(arg.get("type"))
+            if kind != "INPUT_OBJECT":
+                continue
+            q = (
+                f"mutation {{ {fname}({arg['name']}: {{ {extra_field}: true }}) "
+                f"{{ __typename }} }}"
             )
-        )
+            out.append(
+                (
+                    f"mass_assign_{fname}_{arg['name']}",
+                    q,
+                    {"field": fname, "arg": arg["name"], "injected": extra_field},
+                )
+            )
     return out
 
 
@@ -180,43 +194,53 @@ async def run_fuzz_campaign(
             idor_cases = build_idor_mutations(mutation_fields, idor_values)
 
             async def run_idor_batch() -> list[Finding]:
-                local: list[Finding] = []
+                hits: dict[tuple[str, str], list[dict[str, Any]]] = {}
                 for name, doc, meta in idor_cases:
                     if progress_cb:
                         await progress_cb(f"IDOR: {name}")
                     status, text = await gated(_post(client, url, {"query": doc}, headers))
-                    cmp = compare_responses(base_size, baseline_body, len(text), text)
                     try:
                         data = json.loads(text)
                     except json.JSONDecodeError:
                         data = None
+                    if not has_data(data):
+                        continue
                     errs = []
                     if isinstance(data, dict) and isinstance(data.get("errors"), list):
                         errs = data["errors"]
-                    err_analysis = analyze_graphql_errors(errs)
-                    if cmp["leak_suspect"] or (isinstance(data, dict) and data.get("data")):
-                        local.append(
-                            build_finding(
-                                title=f"Potential IDOR/BOLA on mutation `{meta['field']}`",
-                                category="idor",
-                                description="Response size or successful data suggests "
-                                "object-level authorization issues for varying identifiers.",
-                                evidence=json.dumps(
-                                    {"meta": meta, "status": status, "snippet": text[:800]},
-                                    indent=2,
-                                ),
-                                remediation="Enforce per-object authorization in resolvers; "
-                                "avoid relying on client-supplied IDs alone.",
-                                modifiers={
-                                    "confirmed_data_leak": bool(
-                                        isinstance(data, dict) and data.get("data")
-                                    ),
-                                    "large_response_delta": cmp["leak_suspect"],
-                                    "verbose_error": bool(err_analysis),
-                                },
-                                owasp="API1:2023 — Broken Object Level Authorization",
-                            )
+                    hits.setdefault((meta["field"], meta["arg"]), []).append(
+                        {
+                            "value": meta["value"],
+                            "status": status,
+                            "clean": operation_succeeded(data),
+                            "verbose_error": bool(analyze_graphql_errors(errs)),
+                            "snippet": text[:300],
+                        }
+                    )
+                local: list[Finding] = []
+                for (fname, arg), items in hits.items():
+                    local.append(
+                        build_finding(
+                            title=f"Potential IDOR/BOLA on mutation `{fname}`",
+                            category="idor",
+                            description=(
+                                f"`{fname}` returned data without errors for client-chosen "
+                                f"values of `{arg}`. Check that the caller is allowed to "
+                                "act on each referenced object."
+                            ),
+                            evidence=json.dumps(
+                                {"field": fname, "arg": arg, "accepted_values": items},
+                                indent=2,
+                            ),
+                            remediation="Enforce per-object authorization in resolvers; "
+                            "avoid relying on client-supplied IDs alone.",
+                            modifiers={
+                                "confirmed_data_leak": any(i["clean"] for i in items),
+                                "verbose_error": any(i["verbose_error"] for i in items),
+                            },
+                            owasp="API1:2023 — Broken Object Level Authorization",
                         )
+                    )
                 return local
 
             tasks.append(run_idor_batch())
@@ -234,29 +258,23 @@ async def run_fuzz_campaign(
                         data = json.loads(text)
                     except json.JSONDecodeError:
                         data = None
-                    errs = []
-                    if isinstance(data, dict) and isinstance(data.get("errors"), list):
-                        errs = data["errors"]
-                    suspicious = False
-                    if isinstance(data, dict) and data.get("data"):
-                        suspicious = True
-                    for e in errs:
-                        msg = str(e.get("message", "")).lower()
-                        if meta["injected"].lower() in msg and "unknown" not in msg:
-                            suspicious = True
-                    if suspicious:
-                        local.append(
-                            build_finding(
-                                title=f"Possible mass assignment on `{meta['field']}`",
-                                category="mass_assignment",
-                                description="Server reacted to an injected input field; "
-                                "verify that unexpected properties cannot be set.",
-                                evidence=json.dumps({"query": doc, "response": text[:1200]}),
-                                remediation="Use explicit DTOs / allow-lists for mutation inputs.",
-                                modifiers={"confirmed_data_leak": suspicious},
-                                owasp="API3:2023 — Broken Object Property Level Authorization",
-                            )
+                    if not operation_succeeded(data):
+                        continue
+                    local.append(
+                        build_finding(
+                            title=f"Undeclared input property accepted by `{meta['field']}`",
+                            category="mass_assignment",
+                            description=(
+                                f"`{meta['field']}` accepted `{meta['injected']}` inside "
+                                f"`{meta['arg']}` although the schema does not declare it. "
+                                "Verify that unexpected properties cannot be set."
+                            ),
+                            evidence=json.dumps({"query": doc, "response": text[:1200]}),
+                            remediation="Use explicit DTOs / allow-lists for mutation inputs.",
+                            modifiers={"confirmed_data_leak": True},
+                            owasp="API3:2023 — Broken Object Property Level Authorization",
                         )
+                    )
                 return local
 
             tasks.append(run_mass())
@@ -275,10 +293,13 @@ async def run_fuzz_campaign(
                     for f in mutation_fields
                     if any(k in str(f.get("name", "")).lower() for k in keywords)
                 ]
+                found: set[str] = set()
                 for field in sensitive[:15]:
                     fname = str(field.get("name"))
                     doc = f'mutation {{ {fname} {{ __typename }} }}'
                     for hdr_spec in header_sets[:5]:
+                        if fname in found:
+                            break
                         hname = str(hdr_spec.get("name", ""))
                         hval = str(hdr_spec.get("value", ""))
                         mod_headers = {k: v for k, v in (headers or {}).items()}
@@ -293,7 +314,8 @@ async def run_fuzz_campaign(
                             data = json.loads(text)
                         except json.JSONDecodeError:
                             data = None
-                        if isinstance(data, dict) and data.get("data"):
+                        if operation_succeeded(data):
+                            found.add(fname)
                             local.append(
                                 build_finding(
                                     title=f"Unauthenticated access to `{fname}`",

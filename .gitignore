@@ -15,3 +15,6 @@ scan_*.md
 .idea/
 Thumbs.db
 *.egg-info/
+out/
+lab/.dvga/
+!examples/reports/

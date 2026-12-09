@@ -1,0 +1,46 @@
+interface Node {
+  id: ID!
+}
+
+type Query {
+  me: User
+  user(id: ID!): User
+  organization(id: ID!): Organization
+  invoice(id: ID!): Invoice
+  invoices: [Invoice!]!
+  node(id: ID!): Node
+}
+
+type Mutation {
+  updateProfile(input: ProfileInput!): User
+  approveInvoice(id: ID!): Invoice
+  deleteInvoice(id: ID!): Boolean
+}
+
+input ProfileInput {
+  name: String
+  role: String
+}
+
+type User implements Node {
+  id: ID!
+  name: String
+  email: String
+  role: String
+  organization: Organization
+}
+
+type Organization implements Node {
+  id: ID!
+  name: String
+  members: [User!]!
+}
+
+type Invoice implements Node {
+  id: ID!
+  number: String
+  amount: String
+  status: String
+  memo: String
+  owner: User
+}

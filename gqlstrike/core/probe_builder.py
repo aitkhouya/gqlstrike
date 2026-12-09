@@ -37,6 +37,17 @@ DEFAULT_SENSITIVE = frozenset(
         "refreshtoken",
         "accessToken",
         "accesstoken",
+        # financial / free-text business data (often the real secret in BOLA)
+        "memo",
+        "note",
+        "notes",
+        "amount",
+        "balance",
+        "price",
+        "total",
+        "discount",
+        "comment",
+        "comments",
     }
 )
 

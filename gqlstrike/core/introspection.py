@@ -108,13 +108,13 @@ fragment TypeRef on __Type {
 }
 """
 
+# graphql-js / graphql-core quote suggestions with ' or ", and may list several.
 _SUGGESTION_PATTERN = re.compile(
-    r'Did you mean\s+"([^"]+)"',
-    re.IGNORECASE,
+    r"Did you mean\s+(.+?)(?:\?|$)",
+    re.IGNORECASE | re.DOTALL,
 )
-_ALT_SUGGESTION = re.compile(
-    r"Did you mean\s+([A-Za-z0-9_]+)",
-    re.IGNORECASE,
+_NAME_IN_SUGGESTION = re.compile(
+    r"""['"]([A-Za-z_][A-Za-z0-9_]*)['"]|\b([A-Za-z_][A-Za-z0-9_]*)\b"""
 )
 
 
@@ -122,10 +122,15 @@ def _parse_suggestions_from_message(message: str) -> list[str]:
     """Extract field/type names from GraphQL 'Did you mean' error messages."""
     out: list[str] = []
     for m in _SUGGESTION_PATTERN.finditer(message):
-        out.append(m.group(1))
-    if not out:
-        for m in _ALT_SUGGESTION.finditer(message):
-            out.append(m.group(1))
+        chunk = m.group(1)
+        for nm in _NAME_IN_SUGGESTION.finditer(chunk):
+            name = nm.group(1) or nm.group(2)
+            if not name:
+                continue
+            # Skip filler words from "Did you mean X or Y?"
+            if name.lower() in {"or", "did", "you", "mean"}:
+                continue
+            out.append(name)
     return list(dict.fromkeys(out))
 
 
@@ -278,22 +283,50 @@ async def run_introspection(
         }
 
 
+# Typo-like probes: graphql-js only suggests names that are close in edit
+# distance. A long random __invalidField_… never triggers "Did you mean".
+_SUGGESTION_PROBES = (
+    "queryz",
+    "mee",
+    "nodee",
+    "userz",
+    "invoicez",
+    "mutationz",
+    "q",
+    "m",
+    "u",
+    "n",
+)
+
+
 async def _harvest_suggestions(
     client: httpx.AsyncClient,
     url: str,
     headers: dict[str, str] | None,
     root_name: str,
 ) -> list[str]:
-    """Trigger 'Did you mean' errors against a root type name."""
-    fake = f"__invalidField_{root_name}_gqlstrike__"
-    q = f'query {{ {fake} {{ id }} }}'
-    _, pdata, _ = await _post_graphql(client, url, _graphql_payload(q), headers)
+    """Trigger 'Did you mean' errors with typo-like probes against a root type."""
     found: list[str] = []
-    if not isinstance(pdata, dict):
-        return found
-    for e in _graphql_errors(pdata):
-        msg = str(e.get("message", ""))
-        found.extend(_parse_suggestions_from_message(msg))
+    # Keep one obviously-invalid probe for completeness, then typo probes.
+    probes = [f"__invalidField_{root_name}_gqlstrike__"] + list(_SUGGESTION_PROBES)
+    for fake in probes:
+        # Root field probe (Query/Mutation). Avoid nested selection so typos of
+        # scalar-ish fields still parse far enough to emit suggestions.
+        q = f"query {{ {fake} }}"
+        if root_name == "Mutation":
+            q = f"mutation {{ {fake} }}"
+        elif root_name == "Subscription":
+            q = f"subscription {{ {fake} }}"
+        _, pdata, _ = await _post_graphql(client, url, _graphql_payload(q), headers)
+        if not isinstance(pdata, dict):
+            continue
+        for e in _graphql_errors(pdata):
+            msg = str(e.get("message", ""))
+            found.extend(_parse_suggestions_from_message(msg))
+        if found and fake in _SUGGESTION_PROBES:
+            # Early exit once we know suggestions are on and have a few names.
+            if len(found) >= 3:
+                break
     return list(dict.fromkeys(found))
 
 
